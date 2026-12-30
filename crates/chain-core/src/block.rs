@@ -54,7 +54,14 @@ impl Block {
         timestamp_unix_ms: u64,
         transactions: Vec<Transaction>,
     ) -> Self {
-        Self::new_with_state_root(chain_id, height, parent_hash, timestamp_unix_ms, transactions, [0; 32])
+        Self::new_with_state_root(
+            chain_id,
+            height,
+            parent_hash,
+            timestamp_unix_ms,
+            transactions,
+            [0; 32],
+        )
     }
 
     pub fn new_with_state_root(
@@ -175,11 +182,15 @@ impl Chain {
         }
         let mut next_state = self.state.clone();
         for tx in &transactions {
-            next_state.apply_transaction(tx).map_err(BlockError::InvalidTransaction)?;
+            next_state
+                .apply_transaction(tx)
+                .map_err(BlockError::InvalidTransaction)?;
         }
         Ok(Block::new_with_state_root(
             self.state.chain_id.clone(),
-            self.height().checked_add(1).ok_or(BlockError::InvalidHeight)?,
+            self.height()
+                .checked_add(1)
+                .ok_or(BlockError::InvalidHeight)?,
             self.tip_hash(),
             timestamp_unix_ms,
             transactions,
@@ -335,7 +346,10 @@ mod tests {
         };
         assert_eq!(block.header.state_root, expected_root);
         chain.append_block(block).unwrap();
-        assert_eq!(chain.blocks().last().unwrap().header.state_root, chain.state().state_root());
+        assert_eq!(
+            chain.blocks().last().unwrap().header.state_root,
+            chain.state().state_root()
+        );
     }
 
     #[test]
@@ -344,7 +358,10 @@ mod tests {
         let before = chain.state().clone();
         let mut block = next_block(&chain, vec![payment(0)]);
         block.header.state_root[0] ^= 1;
-        assert_eq!(chain.append_block(block), Err(BlockError::StateRootMismatch));
+        assert_eq!(
+            chain.append_block(block),
+            Err(BlockError::StateRootMismatch)
+        );
         assert_eq!(*chain.state(), before);
         assert_eq!(chain.height(), 0);
     }
