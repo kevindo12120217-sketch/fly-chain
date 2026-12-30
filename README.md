@@ -1,39 +1,42 @@
 # FLY CHAIN
 
-Independent blockchain research and development project for the Flysmartglobal ecosystem.
+Independent privacy-first blockchain research and development project for the Flysmartglobal ecosystem.
 
-> **Status: early scaffold / prototype planning. Not a live network.**
-> This repository does not contain a production-ready blockchain, audited consensus, a deployed mainnet, or a transferable FLY coin.
+> **Status: early scaffold / architecture research. Not a live network.**
+> This repository does not contain a production-ready privacy protocol, audited consensus, a deployed mainnet, or a transferable FLY coin.
 
 ## Project direction
 
-- Network: an independent EVM-compatible Layer-1 chain, not an ERC-20/BEP-20 token.
-- Developer target: Solidity, EVM smart contracts, Ethereum JSON-RPC, and familiar wallet/deployment tooling, subject to compatibility testing.
-- Native asset name: FLY.
-- Proposed maximum supply: 1,000,000,000 FLY (subject to final tokenomics and genesis decisions).
-- Target clients: Android and iPhone wallets, plus a web explorer and Flysmartglobal payment integration.
-- Long-term interoperability goal: TRON, Solana, BNB Smart Chain, and Ethereum, using separately reviewed network adapters and bridge integrations.
-- Initial engineering priority: protocol specification, safe implementation, tests, and testnet readiness.
+- Network: independent privacy-first Layer-1; privacy is designed into the protocol.
+- Research candidate: shielded-note transactions with zero-knowledge proofs, inspired by modern Orchard-style designs. This is a research direction, not a finalized cryptographic selection.
+- Native asset: FLY.
+- Proposed maximum supply: 1,000,000,000 FLY (not finalized; supply integrity must be proven by protocol rules).
+- Wallet: official self-custody FLY Wallet for Android and iPhone.
+- Trust Wallet: not assumed compatible. EVM custom-network support does not provide shielded transaction support.
+- Interoperability: deferred until the privacy core is implemented and independently reviewed.
 
 ## Repository layout
 
-- `docs/PROTOCOL.md` — protocol goals and transaction model.
+- `docs/PRIVACY_ARCHITECTURE.md` — privacy-first protocol direction and phases.
+- `docs/PRIVACY_THREAT_MODEL.md` — assets, adversaries, limitations, and mitigations.
+- `docs/FLY_WALLET_REQUIREMENTS.md` — requirements for the official mobile wallet.
+- `docs/PROTOCOL.md` — initial protocol notes.
 - `docs/CONSENSUS.md` — consensus requirements and safety assumptions.
-- `docs/TOKENOMICS.md` — decisions required before defining genesis supply.
+- `docs/TOKENOMICS.md` — decisions required before defining FLY issuance.
 - `docs/SECURITY.md` — security and release gates.
-- `docs/CROSS_CHAIN_SECURITY.md` — cross-chain architecture and security requirements for TRON, Solana, BNB Smart Chain, and Ethereum.
-- `docs/CHAIN_ARCHITECTURE.md` — EVM-compatible Layer-1 architecture, validators, RPC, developer tools, and launch gates.
-- `crates/chain-core` — minimal Rust core scaffold.
-- `config/genesis.example.json` — explicitly non-production genesis example.
+- `docs/CROSS_CHAIN_SECURITY.md` — deferred cross-chain security requirements.
+- `crates/chain-core` — legacy educational Rust account/token prototype; not privacy-preserving and not production code.
+- `config/genesis.example.json` — non-production example only.
 
 ## Development stages
 
-1. Specify protocol, accounts, fees, supply policy, and governance.
-2. Implement deterministic state transitions and unit tests.
-3. Implement and test consensus with independent validators.
-4. Run a public testnet and perform independent security reviews.
-5. Only then consider a mainnet launch, legal review, and public distribution.
+1. Research and specify the shielded protocol, threat model, key model, supply integrity, and consensus.
+2. Build an isolated cryptographic prototype using reviewed upstream components.
+3. Integrate proof verification into a local multi-node test network.
+4. Build and test FLY Wallet, scanning, recovery, and privacy-preserving node access.
+5. Run a public testnet and obtain independent security reviews.
+6. Only then consider mainnet, legal review, and public distribution.
 
 ## Important
 
-Do not send private keys, seed phrases, passwords, or API tokens to contributors. Never use real funds with this prototype. A mainnet launch requires reviewed code, tested validator operations, monitoring, backups, incident response, and legal/compliance work.
+Privacy is not a promise of perfect anonymity or untraceability. Endpoint security, network metadata, exchanges, counterparties, and user behavior can reveal information. Never send private keys, seed phrases, passwords, or API tokens to contributors. Never use this prototype to custody real funds.
