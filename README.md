@@ -27,7 +27,8 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/TOKENOMICS.md` — decisions required before defining FLY issuance.
 - `docs/SECURITY.md` — security and release gates.
 - `docs/CROSS_CHAIN_SECURITY.md` — deferred cross-chain security requirements.
-- `docs/MULTICHAIN_CORE_AND_ADOPTION.md` — ten external network adapters and adoption context.\n- `docs/SMART_CONTRACTS_AND_TOKEN_LIFECYCLE.md` — EVM-compatible smart-contract direction, native FLY vs user-created tokens, testnet/mainnet release gates, and privacy boundaries.
+- `docs/MULTICHAIN_CORE_AND_ADOPTION.md` — ten external network adapters and adoption context.\n- `docs/INVESTOR_AND_ECOSYSTEM_STRATEGY.md` — investor readiness, ecosystem adoption, funding stages, governance, tokenomics transparency, and measurable release gates.
+- `docs/SMART_CONTRACTS_AND_TOKEN_LIFECYCLE.md` — EVM-compatible smart-contract direction, native FLY vs user-created tokens, testnet/mainnet release gates, and privacy boundaries.
 - `docs/FLY_TRAVEL_PAYMENT_ARCHITECTURE.md` — traveler checkout, merchant settlement, refunds, and multi-chain FLY design.
 - `crates/chain-core` — legacy educational Rust account/token prototype; not privacy-preserving and not production code.
 - `crates/chain-adapters` — initial typed network registry and read-only adapter interface for BTC, ETH, BNB, TRON, Solana, Base, Arbitrum, Polygon, Sui, and Aptos; no live RPC adapters yet.
