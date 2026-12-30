@@ -94,7 +94,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn open_incident(
+    pub(crate) fn open_incident(
         &mut self,
         incident_id: String,
         asset_id: String,
@@ -126,7 +126,7 @@ impl RecoveryRegistry {
     }
 
     /// Records a 4-of-7 approved containment request. No asset state is changed.
-    pub fn record_council_containment(
+    pub(crate) fn record_council_containment(
         &mut self,
         council: &RecoveryCouncil,
         proposal: &ContainmentProposal,
@@ -168,7 +168,7 @@ impl RecoveryRegistry {
     }
 
     /// Records a proposed containment action; it does not actually pause/freeze assets.
-    pub fn record_containment(
+    pub(crate) fn record_containment(
         &mut self,
         incident_id: &str,
         scope: String,
@@ -198,7 +198,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn record_verification(
+    pub(crate) fn record_verification(
         &mut self,
         incident_id: &str,
         evidence_hash: [u8; 32],
@@ -222,7 +222,7 @@ impl RecoveryRegistry {
     }
 
     /// Records an approval reference only. No threshold certificate is verified here.
-    pub fn record_recovery_approval(
+    pub(crate) fn record_recovery_approval(
         &mut self,
         incident_id: &str,
         proposal_hash: [u8; 32],
@@ -245,7 +245,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn close_incident(
+    pub(crate) fn close_incident(
         &mut self,
         incident_id: &str,
         evidence_hash: [u8; 32],
@@ -271,7 +271,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn reject_incident(
+    pub(crate) fn reject_incident(
         &mut self,
         incident_id: &str,
         evidence_hash: [u8; 32],
@@ -300,7 +300,7 @@ impl RecoveryRegistry {
     /// Verifies a 4-of-7 council certificate and atomically records a one-time
     /// recovery claim. This authorizes a proposal record only; it does not mint
     /// tokens or transfer balances.
-    pub fn approve_recovery_proposal(
+    pub(crate) fn approve_recovery_proposal(
         &mut self,
         council: &RecoveryCouncil,
         proposal: &RecoveryProposal,
