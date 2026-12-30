@@ -473,7 +473,6 @@ fn connect_with_timeout(address: &str, timeout: Duration) -> Result<TcpStream, N
     ))
 }
 
-
 #[cfg(test)]
 mod background_sync_tests {
     use super::*;
@@ -492,13 +491,10 @@ mod background_sync_tests {
 
     #[test]
     fn rejects_empty_seed_list_and_empty_entries() {
-        assert!(validate_background_sync_settings(
-            &[],
-            "fly-test",
-            64,
-            Duration::from_secs(5),
-        )
-        .is_err());
+        assert!(
+            validate_background_sync_settings(&[], "fly-test", 64, Duration::from_secs(5),)
+                .is_err()
+        );
         assert!(validate_background_sync_settings(
             &["127.0.0.1:7443".into(), " ".into()],
             "fly-test",
@@ -511,13 +507,9 @@ mod background_sync_tests {
     #[test]
     fn rejects_invalid_sync_bounds() {
         let addresses = vec!["127.0.0.1:7443".into()];
-        assert!(validate_background_sync_settings(
-            &addresses,
-            "",
-            64,
-            Duration::from_secs(5),
-        )
-        .is_err());
+        assert!(
+            validate_background_sync_settings(&addresses, "", 64, Duration::from_secs(5),).is_err()
+        );
         assert!(validate_background_sync_settings(
             &addresses,
             "fly-test",
@@ -532,12 +524,8 @@ mod background_sync_tests {
             Duration::from_secs(5),
         )
         .is_err());
-        assert!(validate_background_sync_settings(
-            &addresses,
-            "fly-test",
-            64,
-            Duration::ZERO,
-        )
-        .is_err());
+        assert!(
+            validate_background_sync_settings(&addresses, "fly-test", 64, Duration::ZERO,).is_err()
+        );
     }
 }
