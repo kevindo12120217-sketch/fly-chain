@@ -20,10 +20,11 @@ This document plans network connectivity for a future wallet/application and, on
 
 ## Additional networks worth monitoring
 
-- **Base:** Ethereum Layer 2 with meaningful activity and a large application ecosystem. Add after the first EVM adapter is stable.
-- **Arbitrum:** established Ethereum Layer 2 and DeFi ecosystem. Add after Base or alongside it if user demand justifies the operational cost.
-- **Sui and Aptos:** high transaction activity in current dashboards, but different execution and account/object models. Keep on the watchlist; do not add merely to maximize a chain count.
-- **Polygon:** broad EVM tooling and integrations; evaluate based on actual customer demand and current activity rather than assuming it must be in the first release.
+- **Base:** accepted for the planned initial network set; Ethereum Layer 2, with rollup-aware finality handling required.
+- **Arbitrum One:** accepted for the planned initial network set; Ethereum Layer 2, with rollup-aware finality handling required.
+- **Sui:** accepted for the planned initial network set; use its object-based model, not an EVM adapter.
+- **Aptos:** accepted for the planned initial network set; use its Move/account model, not an EVM adapter.
+- **Polygon PoS:** accepted for the planned initial network set; separate EVM chain ID and Polygon-specific finality assumptions.
 
 ## Adoption snapshot (30 December 2026)
 
@@ -50,7 +51,9 @@ These metrics support prioritizing the five requested networks, plus Base and Ar
 2. Ethereum and BNB Smart Chain: EVM read-only RPC/indexer adapters with explicit chain IDs.
 3. TRON: TRON-specific read-only adapter.
 4. Solana: Solana-specific read-only adapter.
-5. Base and Arbitrum: add through separate chain IDs and rollup/finality-aware logic.
+5. Base and Arbitrum One: use separate chain IDs and rollup/finality-aware logic.
+6. Polygon PoS: use a separate chain identity and finality model.
+7. Sui and Aptos: implement separate adapters for their native execution models.
 
 Read-only means the system can inspect and verify public chain data; it does not sign, send, bridge, or custody funds.
 
@@ -92,4 +95,4 @@ The adapter must fail closed: uncertain finality, invalid proofs, mismatched cha
 
 ## Current implementation status
 
-The repository currently contains design documents and an early educational Rust prototype only. No adapters, RPC services, chain indexers, wallet integrations, exchange engine, bridge, wrapped FLY assets, production validators, or mainnet exist. No user funds should be sent to this project.
+The repository now contains an initial Rust adapter crate with typed descriptors for ten networks and a read-only adapter trait. This is scaffolding only: no production RPC adapter, transaction verifier, chain indexer, wallet integration, exchange engine, bridge, wrapped FLY asset, production validator, or mainnet exists. The crate's unit tests have been added but have not yet been executed in CI. No user funds should be sent to this project.
