@@ -1,0 +1,346 @@
+//! Persistent validator anti-double-signing guard for the FLY CHAIN prototype.
+//!
+//! This module durably records a validator's signed vote before returning it.
+//! It is a safety primitive, not a BFT consensus implementation. The local file
+//! is single-process and cannot prevent rollback, disk cloning, or concurrent
+//! writers. Production validators need a reviewed consensus engine and
+//! hardware/remote monotonic anti-rollback protection.
+
+use std::{
+    fs::{self, File, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::address_from_public_key;
+
+const MAGIC: &[u8; 8] = b"FLYSAFE1";
+const FORMAT_VERSION: u32 = 1;
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoteStep {
+    Propose,
+    Prevote,
+    Precommit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PersistedVote {
+    pub height: u64,
+    pub round: u32,
+    pub step: VoteStep,
+    pub block_hash: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct SafetySnapshot {
+    version: u32,
+    chain_id: String,
+    validator_address: String,
+    votes: Vec<PersistedVote>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValidatorSafetyError {
+    Io(String),
+    InvalidFile,
+    UnsupportedVersion(u32),
+    WrongChain,
+    WrongValidator,
+    InvalidStoredSignature,
+    ConflictingVote,
+    FileTooLarge,
+    Encoding(String),
+}
+
+pub struct ValidatorSafetyStore {
+    path: PathBuf,
+    chain_id: String,
+    validator_address: String,
+    votes: Vec<PersistedVote>,
+}
+
+impl ValidatorSafetyStore {
+    /// Open or initialize the durable safety journal for one validator key.
+    pub fn open(
+        path: impl AsRef<Path>,
+        chain_id: impl Into<String>,
+        signing_key: &SigningKey,
+    ) -> Result<Self, ValidatorSafetyError> {
+        let path = path.as_ref().to_path_buf();
+        let chain_id = chain_id.into();
+        let public_key = signing_key.verifying_key().to_bytes();
+        let validator_address = address_from_public_key(&public_key);
+
+        if path.exists() {
+            let metadata = fs::metadata(&path)
+                .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+            if metadata.len() > MAX_FILE_BYTES {
+                return Err(ValidatorSafetyError::FileTooLarge);
+            }
+            let bytes = fs::read(&path)
+                .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+            if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
+                return Err(ValidatorSafetyError::InvalidFile);
+            }
+            let snapshot: SafetySnapshot = postcard::from_bytes(&bytes[MAGIC.len()..])
+                .map_err(|error| ValidatorSafetyError::Encoding(error.to_string()))?;
+            if snapshot.version != FORMAT_VERSION {
+                return Err(ValidatorSafetyError::UnsupportedVersion(snapshot.version));
+            }
+            if snapshot.chain_id != chain_id {
+                return Err(ValidatorSafetyError::WrongChain);
+            }
+            if snapshot.validator_address != validator_address {
+                return Err(ValidatorSafetyError::WrongValidator);
+            }
+            let verifying_key = signing_key.verifying_key();
+            let mut seen = std::collections::BTreeSet::new();
+            for vote in &snapshot.votes {
+                let key = (vote.height, vote.round, vote.step);
+                if !seen.insert(key) {
+                    return Err(ValidatorSafetyError::InvalidFile);
+                }
+                verifying_key
+                    .verify(
+                        &vote_signing_bytes(
+                            &chain_id,
+                            vote.height,
+                            vote.round,
+                            vote.step,
+                            &vote.block_hash,
+                        ),
+                        &Signature::from_bytes(&vote.signature),
+                    )
+                    .map_err(|_| ValidatorSafetyError::InvalidStoredSignature)?;
+            }
+            Ok(Self {
+                path,
+                chain_id,
+                validator_address,
+                votes: snapshot.votes,
+            })
+        } else {
+            let store = Self {
+                path,
+                chain_id,
+                validator_address,
+                votes: Vec::new(),
+            };
+            store.persist(&store.votes)?;
+            Ok(store)
+        }
+    }
+
+    /// Sign and durably record one vote. A conflicting vote for the same
+    /// height/round/step is rejected, including after process restart.
+    /// Repeating the exact same vote returns its existing signature.
+    pub fn sign_vote(
+        &mut self,
+        height: u64,
+        round: u32,
+        step: VoteStep,
+        block_hash: [u8; 32],
+        signing_key: &SigningKey,
+    ) -> Result<[u8; 64], ValidatorSafetyError> {
+        if address_from_public_key(&signing_key.verifying_key().to_bytes())
+            != self.validator_address
+        {
+            return Err(ValidatorSafetyError::WrongValidator);
+        }
+
+        if let Some(existing) = self
+            .votes
+            .iter()
+            .find(|vote| vote.height == height && vote.round == round && vote.step == step)
+        {
+            if existing.block_hash != block_hash {
+                return Err(ValidatorSafetyError::ConflictingVote);
+            }
+            return Ok(existing.signature);
+        }
+
+        let signature = signing_key
+            .sign(&vote_signing_bytes(&self.chain_id, height, round, step, &block_hash))
+            .to_bytes();
+        let mut next_votes = self.votes.clone();
+        next_votes.push(PersistedVote {
+            height,
+            round,
+            step,
+            block_hash,
+            signature,
+        });
+        self.persist(&next_votes)?;
+        self.votes = next_votes;
+        Ok(signature)
+    }
+
+    pub fn recorded_votes(&self) -> &[PersistedVote] {
+        &self.votes
+    }
+
+    pub fn validator_address(&self) -> &str {
+        &self.validator_address
+    }
+
+    fn persist(&self, votes: &[PersistedVote]) -> Result<(), ValidatorSafetyError> {
+        let snapshot = SafetySnapshot {
+            version: FORMAT_VERSION,
+            chain_id: self.chain_id.clone(),
+            validator_address: self.validator_address.clone(),
+            votes: votes.to_vec(),
+        };
+        let payload = postcard::to_allocvec(&snapshot)
+            .map_err(|error| ValidatorSafetyError::Encoding(error.to_string()))?;
+        if payload.len() as u64 + MAGIC.len() as u64 > MAX_FILE_BYTES {
+            return Err(ValidatorSafetyError::FileTooLarge);
+        }
+        if let Some(parent) = self.path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+            }
+        }
+        let temp_path = self.path.with_extension("safetmp");
+        let mut file: File = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&temp_path)
+            .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+        file.write_all(MAGIC)
+            .and_then(|_| file.write_all(&payload))
+            .and_then(|_| file.sync_all())
+            .map_err(|error| {
+                let _ = fs::remove_file(&temp_path);
+                ValidatorSafetyError::Io(error.to_string())
+            })?;
+        fs::rename(&temp_path, &self.path).map_err(|error| {
+            let _ = fs::remove_file(&temp_path);
+            ValidatorSafetyError::Io(error.to_string())
+        })?;
+        if let Some(parent) = self.path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Ok(directory) = File::open(parent) {
+                    let _ = directory.sync_all();
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Canonical, domain-separated validator vote payload.
+pub fn vote_signing_bytes(
+    chain_id: &str,
+    height: u64,
+    round: u32,
+    step: VoteStep,
+    block_hash: &[u8; 32],
+) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(64 + chain_id.len());
+    bytes.extend_from_slice(b"FLY_BFT_VOTE_V1");
+    bytes.extend_from_slice(&(chain_id.len() as u64).to_le_bytes());
+    bytes.extend_from_slice(chain_id.as_bytes());
+    bytes.extend_from_slice(&height.to_le_bytes());
+    bytes.extend_from_slice(&round.to_le_bytes());
+    bytes.push(match step {
+        VoteStep::Propose => 1,
+        VoteStep::Prevote => 2,
+        VoteStep::Precommit => 3,
+    });
+    bytes.extend_from_slice(block_hash);
+    bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn path() -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!("fly-safety-{}-{stamp}.bin", std::process::id()))
+    }
+
+    #[test]
+    fn conflicting_vote_is_rejected_after_restart() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[42; 32]);
+        let first_hash = [1; 32];
+        {
+            let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+            store
+                .sign_vote(10, 0, VoteStep::Prevote, first_hash, &key)
+                .unwrap();
+        }
+        {
+            let mut reopened = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+            assert_eq!(
+                reopened.sign_vote(10, 0, VoteStep::Prevote, [2; 32], &key),
+                Err(ValidatorSafetyError::ConflictingVote)
+            );
+        }
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn identical_vote_is_idempotent() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[43; 32]);
+        let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        let first = store
+            .sign_vote(2, 1, VoteStep::Precommit, [7; 32], &key)
+            .unwrap();
+        let second = store
+            .sign_vote(2, 1, VoteStep::Precommit, [7; 32], &key)
+            .unwrap();
+        assert_eq!(first, second);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn journal_is_bound_to_chain_and_validator() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[44; 32]);
+        ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "other-chain", &key),
+            Err(ValidatorSafetyError::WrongChain)
+        ));
+        let other_key = SigningKey::from_bytes(&[45; 32]);
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "fly-test", &other_key),
+            Err(ValidatorSafetyError::WrongValidator)
+        ));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn stored_vote_signature_verifies() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[46; 32]);
+        let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        let hash = Sha256::digest(b"test-block").into();
+        let signature = store
+            .sign_vote(1, 0, VoteStep::Precommit, hash, &key)
+            .unwrap();
+        key.verifying_key()
+            .verify(
+                &vote_signing_bytes("fly-test", 1, 0, VoteStep::Precommit, &hash),
+                &Signature::from_bytes(&signature),
+            )
+            .unwrap();
+        let _ = fs::remove_file(path);
+    }
+}
