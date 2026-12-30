@@ -20,7 +20,7 @@ pub enum RecoveryError {
     ClaimAlreadyUsed,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum IncidentStatus {
     Detected,
     ContainmentRecorded,
@@ -30,7 +30,7 @@ pub enum IncidentStatus {
     Rejected,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Incident {
     pub id: String,
     pub asset_id: String,
@@ -38,7 +38,7 @@ pub struct Incident {
     pub status: IncidentStatus,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RecoveryEventKind {
     IncidentOpened {
         asset_id: String,
@@ -62,7 +62,7 @@ pub enum RecoveryEventKind {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RecoveryEvent {
     pub sequence: u64,
     pub incident_id: String,
@@ -71,7 +71,7 @@ pub struct RecoveryEvent {
 
 /// In-memory append-only incident workflow log. Fields are private so callers
 /// cannot directly rewrite the event list or status map.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RecoveryRegistry {
     incidents: BTreeMap<String, Incident>,
     events: Vec<RecoveryEvent>,
@@ -746,5 +746,176 @@ mod council_tests {
             council.verify(&proposal(), &sigs, 50, 1),
             Err(RecoveryError::InvalidTransition)
         );
+    }
+}
+
+
+const RECOVERY_STORE_MAGIC: &[u8; 9] = b"FLYRECV1";
+const MAX_RECOVERY_STORE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Durable single-process wrapper. Each mutation is applied to a clone, written
+/// to a synced temporary file, atomically renamed, then published in memory.
+/// This is not a consensus-replicated or multi-process database.
+pub struct PersistentRecoveryRegistry {
+    path: std::path::PathBuf,
+    registry: RecoveryRegistry,
+}
+
+#[derive(Debug)]
+pub enum RecoveryStorageError {
+    Io(std::io::Error),
+    InvalidMagic,
+    UnsupportedVersion(u32),
+    StoreTooLarge,
+    Encoding(String),
+    Recovery(RecoveryError),
+}
+
+impl From<std::io::Error> for RecoveryStorageError {
+    fn from(value: std::io::Error) -> Self { Self::Io(value) }
+}
+
+impl PersistentRecoveryRegistry {
+    pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, RecoveryStorageError> {
+        use std::fs;
+        let path = path.as_ref().to_path_buf();
+        if !path.exists() {
+            let store = Self { path, registry: RecoveryRegistry::default() };
+            store.persist(&store.registry)?;
+            return Ok(store);
+        }
+        let metadata = fs::metadata(&path)?;
+        if metadata.len() > MAX_RECOVERY_STORE_BYTES {
+            return Err(RecoveryStorageError::StoreTooLarge);
+        }
+        let bytes = fs::read(&path)?;
+        if bytes.len() < RECOVERY_STORE_MAGIC.len()
+            || &bytes[..RECOVERY_STORE_MAGIC.len()] != RECOVERY_STORE_MAGIC {
+            return Err(RecoveryStorageError::InvalidMagic);
+        }
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct Snapshot { version: u32, registry: RecoveryRegistry }
+        let snapshot: Snapshot = postcard::from_bytes(&bytes[RECOVERY_STORE_MAGIC.len()..])
+            .map_err(|e| RecoveryStorageError::Encoding(e.to_string()))?;
+        if snapshot.version != 1 {
+            return Err(RecoveryStorageError::UnsupportedVersion(snapshot.version));
+        }
+        Ok(Self { path, registry: snapshot.registry })
+    }
+
+    pub fn registry(&self) -> &RecoveryRegistry { &self.registry }
+
+    fn commit<F>(&mut self, operation: F) -> Result<(), RecoveryStorageError>
+    where F: FnOnce(&mut RecoveryRegistry) -> Result<(), RecoveryError> {
+        let mut next = self.registry.clone();
+        operation(&mut next).map_err(RecoveryStorageError::Recovery)?;
+        self.persist(&next)?;
+        self.registry = next;
+        Ok(())
+    }
+
+    fn persist(&self, registry: &RecoveryRegistry) -> Result<(), RecoveryStorageError> {
+        use std::{fs::{self, File, OpenOptions}, io::Write};
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct Snapshot { version: u32, registry: RecoveryRegistry }
+        let payload = postcard::to_allocvec(&Snapshot { version: 1, registry: registry.clone() })
+            .map_err(|e| RecoveryStorageError::Encoding(e.to_string()))?;
+        if payload.len() as u64 + RECOVERY_STORE_MAGIC.len() as u64 > MAX_RECOVERY_STORE_BYTES {
+            return Err(RecoveryStorageError::StoreTooLarge);
+        }
+        if let Some(parent) = self.path.parent() {
+            if !parent.as_os_str().is_empty() { fs::create_dir_all(parent)?; }
+        }
+        let temp = self.path.with_extension("recovery-tmp");
+        let mut file: File = OpenOptions::new().create(true).truncate(true).write(true).open(&temp)?;
+        file.write_all(RECOVERY_STORE_MAGIC)?;
+        file.write_all(&payload)?;
+        file.sync_all()?;
+        if let Err(error) = fs::rename(&temp, &self.path) {
+            let _ = fs::remove_file(&temp);
+            return Err(RecoveryStorageError::Io(error));
+        }
+        if let Some(parent) = self.path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Ok(directory) = File::open(parent) { let _ = directory.sync_all(); }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn open_incident(&mut self, id: String, asset: String, height: u64, evidence: [u8; 32])
+        -> Result<(), RecoveryStorageError> {
+        self.commit(|r| r.open_incident(id, asset, height, evidence))
+    }
+
+    pub fn record_containment(&mut self, id: &str, scope: String, evidence: [u8; 32])
+        -> Result<(), RecoveryStorageError> {
+        self.commit(|r| r.record_containment(id, scope, evidence))
+    }
+
+    pub fn record_verification(&mut self, id: &str, evidence: [u8; 32])
+        -> Result<(), RecoveryStorageError> {
+        self.commit(|r| r.record_verification(id, evidence))
+    }
+
+    pub fn approve_recovery_proposal(
+        &mut self, council: &RecoveryCouncil, proposal: &RecoveryProposal,
+        signatures: &[RecoveryCouncilSignature], height: u64, policy_version: u32,
+    ) -> Result<[u8; 32], RecoveryStorageError> {
+        let mut next = self.registry.clone();
+        let hash = next.approve_recovery_proposal(council, proposal, signatures, height, policy_version)
+            .map_err(RecoveryStorageError::Recovery)?;
+        self.persist(&next)?;
+        self.registry = next;
+        Ok(hash)
+    }
+}
+
+#[cfg(test)]
+mod persistent_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use std::{fs, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+
+    fn temp_path() -> PathBuf {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("fly-recovery-{}-{stamp}.bin", std::process::id()))
+    }
+
+    #[test]
+    fn incident_and_claim_nonce_survive_restart() {
+        let path = temp_path();
+        {
+            let mut store = PersistentRecoveryRegistry::open(&path).unwrap();
+            store.open_incident("persist-1".into(), "FLY".into(), 7, [1; 32]).unwrap();
+            store.record_containment("persist-1", "asset:FLY".into(), [2; 32]).unwrap();
+            store.record_verification("persist-1", [3; 32]).unwrap();
+
+            let keys: Vec<_> = (21u8..=27).map(|n| SigningKey::from_bytes(&[n; 32])).collect();
+            let council = RecoveryCouncil::new("fly-test-1", keys.iter().map(|k| k.verifying_key().to_bytes())).unwrap();
+            let proposal = RecoveryProposal {
+                chain_id: "fly-test-1".into(), incident_id: "persist-1".into(),
+                asset_id: "FLY".into(), amount: 50, destination: "victim-safe".into(),
+                claim_nonce: 8, expiry_height: 99, policy_version: 1,
+            };
+            let bytes = proposal.signing_bytes().unwrap();
+            let signatures: Vec<_> = keys.iter().take(4).map(|k| RecoveryCouncilSignature {
+                signer_address: crate::address_from_public_key(&k.verifying_key().to_bytes()),
+                signature: k.sign(&bytes).to_bytes(),
+            }).collect();
+            store.approve_recovery_proposal(&council, &proposal, &signatures, 20, 1).unwrap();
+        }
+        let reopened = PersistentRecoveryRegistry::open(&path).unwrap();
+        assert_eq!(reopened.registry().incident("persist-1").unwrap().status, IncidentStatus::RecoveryApproved);
+        assert_eq!(reopened.registry().events().len(), 4);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn corrupted_recovery_store_is_rejected() {
+        let path = temp_path();
+        fs::write(&path, b"not-a-recovery-store").unwrap();
+        assert!(matches!(PersistentRecoveryRegistry::open(&path), Err(RecoveryStorageError::InvalidMagic)));
+        let _ = fs::remove_file(path);
     }
 }
