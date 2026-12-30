@@ -30,6 +30,7 @@ pub enum AppError {
     NoPendingFinalize,
     HeightMismatch,
     ProposalTooLarge,
+    CommitmentMismatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +46,7 @@ struct AppSnapshot {
     height: u64,
     genesis_state: LedgerState,
     state: LedgerState,
+    state_root: [u8; 32],
 }
 
 pub struct DeterministicApplication {
@@ -86,6 +88,9 @@ impl DeterministicApplication {
         if snapshot.genesis_state.state_root() != genesis.state_root() {
             return Err(AppError::WrongChain);
         }
+        if snapshot.state.state_root() != snapshot.state_root {
+            return Err(AppError::CommitmentMismatch);
+        }
         Ok(Self {
             path,
             height: snapshot.height,
@@ -93,6 +98,23 @@ impl DeterministicApplication {
             state: snapshot.state,
             pending: None,
         })
+    }
+
+    /// Open a snapshot only when it matches the height and app hash committed
+    /// by the consensus layer or another independently trusted checkpoint.
+    /// This prevents accepting a modified or rolled-back snapshot when the
+    /// caller supplies an authenticated external commitment.
+    pub fn open_verified(
+        path: impl AsRef<Path>,
+        genesis: LedgerState,
+        expected_height: u64,
+        expected_app_hash: [u8; 32],
+    ) -> Result<Self, AppError> {
+        let app = Self::open(path, genesis)?;
+        if app.height != expected_height || app.app_hash() != expected_app_hash {
+            return Err(AppError::CommitmentMismatch);
+        }
+        Ok(app)
     }
 
     pub fn height(&self) -> u64 {
@@ -262,6 +284,7 @@ impl DeterministicApplication {
             height,
             genesis_state: self.genesis_state.clone(),
             state: state.clone(),
+            state_root: state.state_root(),
         };
         let payload =
             postcard::to_allocvec(&snapshot).map_err(|e| AppError::Encoding(e.to_string()))?;
