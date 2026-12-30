@@ -289,8 +289,14 @@ mod tests {
         r.mint("token-1", "alice", "alice", 100).unwrap();
         r.set_frozen("token-1", "alice", true).unwrap();
         assert!(r.is_frozen("token-1"));
-        assert_eq!(r.mint("token-1", "alice", "bob", 1), Err(TokenError::TokenFrozen));
-        assert_eq!(r.transfer("token-1", "alice", "bob", 1), Err(TokenError::TokenFrozen));
+        assert_eq!(
+            r.mint("token-1", "alice", "bob", 1),
+            Err(TokenError::TokenFrozen)
+        );
+        assert_eq!(
+            r.transfer("token-1", "alice", "bob", 1),
+            Err(TokenError::TokenFrozen)
+        );
         assert_eq!(r.burn("token-1", "alice", 1), Err(TokenError::TokenFrozen));
         assert_eq!(r.tokens["token-1"].balances["alice"], 100);
         r.set_frozen("token-1", "alice", false).unwrap();
@@ -300,7 +306,10 @@ mod tests {
     #[test]
     fn only_owner_can_freeze_or_unfreeze_token() {
         let mut r = registry();
-        assert_eq!(r.set_frozen("token-1", "mallory", true), Err(TokenError::Unauthorized));
+        assert_eq!(
+            r.set_frozen("token-1", "mallory", true),
+            Err(TokenError::Unauthorized)
+        );
         assert!(!r.is_frozen("token-1"));
     }
 
