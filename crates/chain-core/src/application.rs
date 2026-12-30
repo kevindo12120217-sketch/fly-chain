@@ -60,7 +60,7 @@ impl DeterministicApplication {
     ) -> Result<Self, AppError> {
         let path = path.as_ref().to_path_buf();
         if !path.exists() {
-            let app = Self { path, height: 0, state: genesis, pending: None };
+            let app = Self { path, height: 0, genesis_state: genesis.clone(), state: genesis, pending: None };
             app.persist(0, &app.state)?;
             return Ok(app);
         }
@@ -146,7 +146,7 @@ impl DeterministicApplication {
         transactions: &[Vec<u8>],
         max_bytes: usize,
     ) -> Result<([u8; 32], Vec<TxExecutionResult>), AppError> {
-        if height != self.height.checked_add(1).ok_or(AppError::HeightMismatch)? {
+        if self.pending.is_some() { return Err(AppError::NoPendingFinalize); }\n        if height != self.height.checked_add(1).ok_or(AppError::HeightMismatch)? {
             return Err(AppError::HeightMismatch);
         }
         if transactions.len() > MAX_PROPOSAL_TRANSACTIONS {
@@ -189,7 +189,7 @@ impl DeterministicApplication {
     }
 
     fn persist(&self, height: u64, state: &LedgerState) -> Result<(), AppError> {
-        let snapshot = AppSnapshot { version: FORMAT_VERSION, height, state: state.clone() };
+        let snapshot = AppSnapshot { version: FORMAT_VERSION, height, genesis_state: self.genesis_state.clone(), state: state.clone() };
         let payload = postcard::to_allocvec(&snapshot)
             .map_err(|e| AppError::Encoding(e.to_string()))?;
         if payload.len() as u64 + MAGIC.len() as u64 > MAX_STATE_BYTES {
