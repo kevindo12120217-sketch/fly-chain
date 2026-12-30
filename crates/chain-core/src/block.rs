@@ -23,6 +23,8 @@ pub struct BlockHeader {
     pub height: BlockHeight,
     pub parent_hash: BlockHash,
     pub timestamp_unix_ms: u64,
+    /// SHA-256 commitment to the post-execution ledger state.
+    pub state_root: [u8; 32],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -39,6 +41,7 @@ impl Block {
                 height: 0,
                 parent_hash: [0; 32],
                 timestamp_unix_ms: 0,
+                state_root: [0; 32],
             },
             transactions: Vec::new(),
         }
@@ -51,12 +54,24 @@ impl Block {
         timestamp_unix_ms: u64,
         transactions: Vec<Transaction>,
     ) -> Self {
+        Self::new_with_state_root(chain_id, height, parent_hash, timestamp_unix_ms, transactions, [0; 32])
+    }
+
+    pub fn new_with_state_root(
+        chain_id: impl Into<String>,
+        height: BlockHeight,
+        parent_hash: BlockHash,
+        timestamp_unix_ms: u64,
+        transactions: Vec<Transaction>,
+        state_root: [u8; 32],
+    ) -> Self {
         Self {
             header: BlockHeader {
                 chain_id: chain_id.into(),
                 height,
                 parent_hash,
                 timestamp_unix_ms,
+                state_root,
             },
             transactions,
         }
@@ -66,11 +81,12 @@ impl Block {
     /// This avoids relying on platform-dependent debug or map formatting.
     pub fn hash(&self) -> BlockHash {
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(b"FLY_BLOCK_V1");
+        bytes.extend_from_slice(b"FLY_BLOCK_V2");
         put_bytes(&mut bytes, self.header.chain_id.as_bytes());
         bytes.extend_from_slice(&self.header.height.to_le_bytes());
         bytes.extend_from_slice(&self.header.parent_hash);
         bytes.extend_from_slice(&self.header.timestamp_unix_ms.to_le_bytes());
+        bytes.extend_from_slice(&self.header.state_root);
         bytes.extend_from_slice(&(self.transactions.len() as u64).to_le_bytes());
 
         for tx in &self.transactions {
@@ -101,6 +117,7 @@ pub enum BlockError {
     TooManyTransactions,
     InvalidParentHash,
     TimestampRegression,
+    StateRootMismatch,
     InvalidTransaction(TransactionError),
     InvalidAuthentication(AuthenticationError),
     InvalidConsensus(ConsensusError),
@@ -120,7 +137,8 @@ impl Chain {
     /// Creates a deterministic local chain from an explicitly supplied
     /// genesis state. Production genesis allocation rules are not defined here.
     pub fn from_genesis_state(state: LedgerState) -> Self {
-        let genesis = Block::genesis(state.chain_id.clone());
+        let mut genesis = Block::genesis(state.chain_id.clone());
+        genesis.header.state_root = state.state_root();
         Self {
             state,
             blocks: vec![genesis],
@@ -144,6 +162,29 @@ impl Chain {
 
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    /// Builds a block with the deterministic post-execution state commitment.
+    pub fn build_block(
+        &self,
+        timestamp_unix_ms: u64,
+        transactions: Vec<Transaction>,
+    ) -> Result<Block, BlockError> {
+        if transactions.len() > MAX_TRANSACTIONS_PER_BLOCK {
+            return Err(BlockError::TooManyTransactions);
+        }
+        let mut next_state = self.state.clone();
+        for tx in &transactions {
+            next_state.apply_transaction(tx).map_err(BlockError::InvalidTransaction)?;
+        }
+        Ok(Block::new_with_state_root(
+            self.state.chain_id.clone(),
+            self.height().checked_add(1).ok_or(BlockError::InvalidHeight)?,
+            self.tip_hash(),
+            timestamp_unix_ms,
+            transactions,
+            next_state.state_root(),
+        ))
     }
 
     /// Authenticates every transaction before applying the block.
@@ -211,6 +252,10 @@ impl Chain {
                 .map_err(BlockError::InvalidTransaction)?;
         }
 
+        if block.header.state_root != next_state.state_root() {
+            return Err(BlockError::StateRootMismatch);
+        }
+
         let hash = block.hash();
         self.state = next_state;
         self.blocks.push(block);
@@ -247,13 +292,7 @@ mod tests {
     }
 
     fn next_block(chain: &Chain, txs: Vec<Transaction>) -> Block {
-        Block::new(
-            "fly-test-1",
-            chain.height() + 1,
-            chain.tip_hash(),
-            1_000,
-            txs,
-        )
+        chain.build_block(1_000, txs).unwrap()
     }
 
     #[test]
@@ -283,6 +322,31 @@ mod tests {
         assert_eq!(chain.tip_hash(), expected_hash);
         assert_eq!(chain.state().accounts["alice"].balance, 74);
         assert_eq!(chain.state().accounts["bob"].balance, 25);
+    }
+
+    #[test]
+    fn block_commits_to_post_execution_state_root() {
+        let mut chain = funded_chain();
+        let block = next_block(&chain, vec![payment(0)]);
+        let expected_root = {
+            let mut state = chain.state().clone();
+            state.apply_transaction(&payment(0)).unwrap();
+            state.state_root()
+        };
+        assert_eq!(block.header.state_root, expected_root);
+        chain.append_block(block).unwrap();
+        assert_eq!(chain.blocks().last().unwrap().header.state_root, chain.state().state_root());
+    }
+
+    #[test]
+    fn incorrect_state_root_rejects_block_atomically() {
+        let mut chain = funded_chain();
+        let before = chain.state().clone();
+        let mut block = next_block(&chain, vec![payment(0)]);
+        block.header.state_root[0] ^= 1;
+        assert_eq!(chain.append_block(block), Err(BlockError::StateRootMismatch));
+        assert_eq!(*chain.state(), before);
+        assert_eq!(chain.height(), 0);
     }
 
     #[test]
@@ -361,7 +425,7 @@ mod tests {
             public_key,
             signature,
         };
-        let block = Block::new("fly-test-1", 1, chain.tip_hash(), 1_000, vec![tx]);
+        let block = chain.build_block(1_000, vec![tx]).unwrap();
         let signed_block = SignedBlock {
             block,
             signed_transactions: vec![signed_tx],
@@ -404,7 +468,7 @@ mod tests {
         };
         let mut altered_tx = tx;
         altered_tx.amount = 12;
-        let block = Block::new("fly-test-1", 1, chain.tip_hash(), 1_000, vec![altered_tx]);
+        let block = chain.build_block(1_000, vec![altered_tx]).unwrap();
         let signed_block = SignedBlock {
             block,
             signed_transactions: vec![signed_tx],
@@ -438,7 +502,7 @@ mod tests {
         let mut chain = funded_chain();
         let first = next_block(&chain, vec![payment(0)]);
         chain.append_block(first).unwrap();
-        let second = Block::new("fly-test-1", 2, chain.tip_hash(), 999, vec![payment(1)]);
+        let second = chain.build_block(999, vec![payment(1)]).unwrap();
         assert_eq!(
             chain.append_block(second),
             Err(BlockError::TimestampRegression)
