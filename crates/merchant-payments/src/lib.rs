@@ -51,6 +51,8 @@ pub enum InvoiceError {
     InvoiceNotOpen,
     PaymentNotFinalized,
     PaymentBeforeInvoice,
+    PaymentAfterExpiry,
+    ZeroPayment,
     WrongChain,
     WrongAsset,
     WrongRecipient,
@@ -106,6 +108,12 @@ impl PaymentInvoice {
         }
         if payment.observed_at_unix < self.created_at_unix {
             return Err(InvoiceError::PaymentBeforeInvoice);
+        }
+        if payment.observed_at_unix > self.expires_at_unix {
+            return Err(InvoiceError::PaymentAfterExpiry);
+        }
+        if payment.amount_minor == 0 {
+            return Err(InvoiceError::ZeroPayment);
         }
         if payment.chain_id != self.chain_id { return Err(InvoiceError::WrongChain); }
         if payment.asset_id != self.asset_id { return Err(InvoiceError::WrongAsset); }
@@ -215,6 +223,19 @@ mod tests {
         let mut i = invoice();
         i.expire(1_600).unwrap();
         assert_eq!(i.apply_verified_payment(&payment("tx-1", 100)), Err(InvoiceError::InvoiceNotOpen));
+    }
+    #[test]
+    fn payment_observed_after_expiry_is_rejected() {
+        let mut i = invoice();
+        let mut p = payment("tx-late", 100);
+        p.observed_at_unix = 1_601;
+        assert_eq!(i.apply_verified_payment(&p), Err(InvoiceError::PaymentAfterExpiry));
+        assert_eq!(i.received_minor, 0);
+    }
+    #[test]
+    fn zero_value_payment_is_rejected() {
+        let mut i = invoice();
+        assert_eq!(i.apply_verified_payment(&payment("tx-zero", 0)), Err(InvoiceError::ZeroPayment));
     }
     #[test]
     fn cannot_overflow_received_total() {
