@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod block;
 pub mod consensus;
+pub mod mempool;
 pub mod stablecoin;
 pub mod storage;
 pub mod token;
@@ -14,6 +15,7 @@ pub mod token;
 pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, SignedTransaction};
 pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
+pub use mempool::{Mempool, MempoolError};
 pub use storage::{PersistentChain, StorageError};
 
 use std::collections::BTreeMap;
