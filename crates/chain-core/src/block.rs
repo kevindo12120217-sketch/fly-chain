@@ -14,6 +14,9 @@ use crate::{
 
 pub type BlockHash = [u8; 32];
 
+/// Upper bound applied before transaction authentication or state execution.
+pub const MAX_TRANSACTIONS_PER_BLOCK: usize = 4096;
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BlockHeader {
     pub chain_id: String,
@@ -95,6 +98,7 @@ fn put_bytes(output: &mut Vec<u8>, value: &[u8]) {
 pub enum BlockError {
     WrongChain,
     InvalidHeight,
+    TooManyTransactions,
     InvalidParentHash,
     TimestampRegression,
     InvalidTransaction(TransactionError),
@@ -148,6 +152,9 @@ impl Chain {
         &mut self,
         signed_block: SignedBlock,
     ) -> Result<BlockHash, BlockError> {
+        if signed_block.block.transactions.len() > MAX_TRANSACTIONS_PER_BLOCK {
+            return Err(BlockError::TooManyTransactions);
+        }
         signed_block
             .verify(&self.state.chain_id)
             .map_err(BlockError::InvalidAuthentication)?;
@@ -162,6 +169,9 @@ impl Chain {
         certified: CertifiedBlock,
         validators: &ValidatorSet,
     ) -> Result<BlockHash, BlockError> {
+        if certified.signed_block.block.transactions.len() > MAX_TRANSACTIONS_PER_BLOCK {
+            return Err(BlockError::TooManyTransactions);
+        }
         certified
             .verify(&self.state.chain_id, validators)
             .map_err(BlockError::InvalidConsensus)?;
@@ -171,6 +181,9 @@ impl Chain {
     /// Validates and applies a block atomically. No state is committed if any
     /// header or transaction check fails. This does not authenticate producers.
     pub fn append_block(&mut self, block: Block) -> Result<BlockHash, BlockError> {
+        if block.transactions.len() > MAX_TRANSACTIONS_PER_BLOCK {
+            return Err(BlockError::TooManyTransactions);
+        }
         let tip = self.blocks.last().expect("chain always has genesis");
         if block.header.chain_id != self.state.chain_id {
             return Err(BlockError::WrongChain);
@@ -403,6 +416,20 @@ mod tests {
             Err(BlockError::InvalidAuthentication(_))
         ));
         assert_eq!(*chain.state(), before);
+        assert_eq!(chain.height(), 0);
+    }
+
+    #[test]
+    fn oversized_block_is_rejected_before_execution() {
+        let mut chain = funded_chain();
+        let before_state = chain.state().clone();
+        let transactions = vec![payment(0); MAX_TRANSACTIONS_PER_BLOCK + 1];
+        let block = next_block(&chain, transactions);
+        assert_eq!(
+            chain.append_block(block),
+            Err(BlockError::TooManyTransactions)
+        );
+        assert_eq!(*chain.state(), before_state);
         assert_eq!(chain.height(), 0);
     }
 
