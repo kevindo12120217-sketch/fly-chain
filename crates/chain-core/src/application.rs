@@ -10,9 +10,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{
-    auth::SignedTransaction, AccountState, AuthenticationError, LedgerState, TransactionError,
-};
+use crate::{auth::SignedTransaction, AuthenticationError, LedgerState, TransactionError};
+use serde::{Deserialize, Serialize};
 
 const MAGIC: &[u8; 8] = b"FLYAPP01";
 const FORMAT_VERSION: u32 = 1;
@@ -40,7 +39,7 @@ pub struct TxExecutionResult {
     pub log: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct AppSnapshot {
     version: u32,
     height: u64,
