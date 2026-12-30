@@ -79,7 +79,7 @@ impl PersistentChain {
         let snapshot: PersistedSnapshot = postcard::from_bytes(&bytes[MAGIC.len()..])
             .map_err(|error| StorageError::Encoding(error.to_string()))?;
 
-        if snapshot.format_version != 1 {
+        if snapshot.format_version != 2 {
             return Err(StorageError::UnsupportedVersion(snapshot.format_version));
         }
         if snapshot.genesis_state != genesis_state {
@@ -167,7 +167,7 @@ impl PersistentChain {
 
     fn persist(&self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
         let snapshot = PersistedSnapshot {
-            format_version: 1,
+            format_version: 2,
             genesis_state: self.genesis_state.clone(),
             certified_blocks: certified_blocks.to_vec(),
         };
