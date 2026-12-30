@@ -1,0 +1,282 @@
+//! Hash-linked block and deterministic execution prototype.
+//!
+//! This is NOT a production blockchain: it has no transaction signatures,
+//! peer-to-peer networking, consensus, persistent storage, or privacy proofs.
+//! SHA-256 here provides block identification/linking, not consensus security.
+
+use sha2::{Digest, Sha256};
+
+use crate::{BlockHeight, LedgerState, Transaction, TransactionError};
+
+pub type BlockHash = [u8; 32];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockHeader {
+    pub chain_id: String,
+    pub height: BlockHeight,
+    pub parent_hash: BlockHash,
+    pub timestamp_unix_ms: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub header: BlockHeader,
+    pub transactions: Vec<Transaction>,
+}
+
+impl Block {
+    pub fn genesis(chain_id: impl Into<String>) -> Self {
+        Self {
+            header: BlockHeader {
+                chain_id: chain_id.into(),
+                height: 0,
+                parent_hash: [0; 32],
+                timestamp_unix_ms: 0,
+            },
+            transactions: Vec::new(),
+        }
+    }
+
+    pub fn new(
+        chain_id: impl Into<String>,
+        height: BlockHeight,
+        parent_hash: BlockHash,
+        timestamp_unix_ms: u64,
+        transactions: Vec<Transaction>,
+    ) -> Self {
+        Self {
+            header: BlockHeader {
+                chain_id: chain_id.into(),
+                height,
+                parent_hash,
+                timestamp_unix_ms,
+            },
+            transactions,
+        }
+    }
+
+    /// Hashes an explicit, versioned, length-prefixed encoding.
+    /// This avoids relying on platform-dependent debug or map formatting.
+    pub fn hash(&self) -> BlockHash {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"FLY_BLOCK_V1");
+        put_bytes(&mut bytes, self.header.chain_id.as_bytes());
+        bytes.extend_from_slice(&self.header.height.to_le_bytes());
+        bytes.extend_from_slice(&self.header.parent_hash);
+        bytes.extend_from_slice(&self.header.timestamp_unix_ms.to_le_bytes());
+        bytes.extend_from_slice(&(self.transactions.len() as u64).to_le_bytes());
+
+        for tx in &self.transactions {
+            put_bytes(&mut bytes, tx.chain_id.as_bytes());
+            put_bytes(&mut bytes, tx.from.as_bytes());
+            put_bytes(&mut bytes, tx.to.as_bytes());
+            bytes.extend_from_slice(&tx.nonce.to_le_bytes());
+            bytes.extend_from_slice(&tx.amount.to_le_bytes());
+            bytes.extend_from_slice(&tx.fee.to_le_bytes());
+        }
+
+        let digest = Sha256::digest(&bytes);
+        let mut hash = [0u8; 32];
+        hash.copy_from_slice(&digest);
+        hash
+    }
+}
+
+fn put_bytes(output: &mut Vec<u8>, value: &[u8]) {
+    output.extend_from_slice(&(value.len() as u64).to_le_bytes());
+    output.extend_from_slice(value);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlockError {
+    WrongChain,
+    InvalidHeight,
+    InvalidParentHash,
+    TimestampRegression,
+    InvalidTransaction(TransactionError),
+}
+
+#[derive(Clone, Debug)]
+pub struct Chain {
+    state: LedgerState,
+    blocks: Vec<Block>,
+}
+
+impl Chain {
+    pub fn new(chain_id: impl Into<String>) -> Self {
+        Self::from_genesis_state(LedgerState::new(chain_id))
+    }
+
+    /// Creates a deterministic local chain from an explicitly supplied
+    /// genesis state. Production genesis allocation rules are not defined here.
+    pub fn from_genesis_state(state: LedgerState) -> Self {
+        let genesis = Block::genesis(state.chain_id.clone());
+        Self { state, blocks: vec![genesis] }
+    }
+
+    pub fn state(&self) -> &LedgerState {
+        &self.state
+    }
+
+    pub fn height(&self) -> BlockHeight {
+        self.blocks.last().map(|block| block.header.height).unwrap_or(0)
+    }
+
+    pub fn tip_hash(&self) -> BlockHash {
+        self.blocks.last().map(Block::hash).unwrap_or([0; 32])
+    }
+
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// Validates and applies a block atomically. No state is committed if any
+    /// header or transaction check fails. This does not authenticate producers.
+    pub fn append_block(&mut self, block: Block) -> Result<BlockHash, BlockError> {
+        let tip = self.blocks.last().expect("chain always has genesis");
+        if block.header.chain_id != self.state.chain_id {
+            return Err(BlockError::WrongChain);
+        }
+        if block.header.height != tip.header.height.checked_add(1).ok_or(BlockError::InvalidHeight)? {
+            return Err(BlockError::InvalidHeight);
+        }
+        if block.header.parent_hash != tip.hash() {
+            return Err(BlockError::InvalidParentHash);
+        }
+        if block.header.timestamp_unix_ms < tip.header.timestamp_unix_ms {
+            return Err(BlockError::TimestampRegression);
+        }
+
+        let mut next_state = self.state.clone();
+        for tx in &block.transactions {
+            next_state.apply_transaction(tx).map_err(BlockError::InvalidTransaction)?;
+        }
+
+        let hash = block.hash();
+        self.state = next_state;
+        self.blocks.push(block);
+        Ok(hash)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AccountState, Amount};
+
+    fn funded_chain() -> Chain {
+        let mut state = LedgerState::new("fly-test-1");
+        state.accounts.insert(
+            "alice".into(),
+            AccountState { balance: 100, nonce: 0 },
+        );
+        Chain::from_genesis_state(state)
+    }
+
+    fn payment(nonce: u64) -> Transaction {
+        Transaction {
+            chain_id: "fly-test-1".into(),
+            from: "alice".into(),
+            to: "bob".into(),
+            nonce,
+            amount: 25,
+            fee: 1,
+        }
+    }
+
+    fn next_block(chain: &Chain, txs: Vec<Transaction>) -> Block {
+        Block::new(
+            "fly-test-1",
+            chain.height() + 1,
+            chain.tip_hash(),
+            1_000,
+            txs,
+        )
+    }
+
+    #[test]
+    fn block_hash_is_deterministic() {
+        let chain = funded_chain();
+        let block = next_block(&chain, vec![payment(0)]);
+        assert_eq!(block.hash(), block.clone().hash());
+    }
+
+    #[test]
+    fn block_hash_commits_to_transaction_contents() {
+        let chain = funded_chain();
+        let first = next_block(&chain, vec![payment(0)]);
+        let mut changed_tx = payment(0);
+        changed_tx.amount = 26 as Amount;
+        let second = next_block(&chain, vec![changed_tx]);
+        assert_ne!(first.hash(), second.hash());
+    }
+
+    #[test]
+    fn valid_block_applies_and_links_to_parent() {
+        let mut chain = funded_chain();
+        let block = next_block(&chain, vec![payment(0)]);
+        let expected_hash = block.hash();
+        assert_eq!(chain.append_block(block), Ok(expected_hash));
+        assert_eq!(chain.height(), 1);
+        assert_eq!(chain.tip_hash(), expected_hash);
+        assert_eq!(chain.state().accounts["alice"].balance, 74);
+        assert_eq!(chain.state().accounts["bob"].balance, 25);
+    }
+
+    #[test]
+    fn invalid_transaction_rejects_entire_block_atomically() {
+        let mut chain = funded_chain();
+        let before_state = chain.state().clone();
+        let before_hash = chain.tip_hash();
+        let mut invalid = payment(4);
+        invalid.nonce = 9;
+        let block = next_block(&chain, vec![payment(0), invalid]);
+        assert!(matches!(
+            chain.append_block(block),
+            Err(BlockError::InvalidTransaction(_))
+        ));
+        assert_eq!(*chain.state(), before_state);
+        assert_eq!(chain.tip_hash(), before_hash);
+        assert_eq!(chain.height(), 0);
+    }
+
+    #[test]
+    fn wrong_parent_is_rejected() {
+        let mut chain = funded_chain();
+        let mut block = next_block(&chain, vec![payment(0)]);
+        block.header.parent_hash = [7; 32];
+        assert_eq!(chain.append_block(block), Err(BlockError::InvalidParentHash));
+        assert_eq!(chain.height(), 0);
+    }
+
+    #[test]
+    fn wrong_height_is_rejected() {
+        let mut chain = funded_chain();
+        let mut block = next_block(&chain, vec![payment(0)]);
+        block.header.height = 2;
+        assert_eq!(chain.append_block(block), Err(BlockError::InvalidHeight));
+    }
+
+    #[test]
+    fn wrong_chain_is_rejected() {
+        let mut chain = funded_chain();
+        let mut block = next_block(&chain, vec![payment(0)]);
+        block.header.chain_id = "other-chain".into();
+        assert_eq!(chain.append_block(block), Err(BlockError::WrongChain));
+    }
+
+    #[test]
+    fn timestamp_cannot_move_backwards() {
+        let mut chain = funded_chain();
+        let first = next_block(&chain, vec![payment(0)]);
+        chain.append_block(first).unwrap();
+        let second = Block::new(
+            "fly-test-1",
+            2,
+            chain.tip_hash(),
+            999,
+            vec![payment(1)],
+        );
+        assert_eq!(chain.append_block(second), Err(BlockError::TimestampRegression));
+    }
+}
