@@ -10,7 +10,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{auth::SignedTransaction, AccountState, AuthenticationError, LedgerState, TransactionError};
+use crate::{
+    auth::SignedTransaction, AccountState, AuthenticationError, LedgerState, TransactionError,
+};
 
 const MAGIC: &[u8; 8] = b"FLYAPP01";
 const FORMAT_VERSION: u32 = 1;
@@ -85,9 +87,17 @@ impl DeterministicApplication {
         Ok(Self { path, height: snapshot.height, genesis_state: snapshot.genesis_state, state: snapshot.state, pending: None })
     }
 
-    pub fn height(&self) -> u64 { self.height }
-    pub fn state(&self) -> &LedgerState { &self.state }
-    pub fn app_hash(&self) -> [u8; 32] { self.state.state_root() }
+    pub fn height(&self) -> u64 {
+        self.height
+    }
+
+    pub fn state(&self) -> &LedgerState {
+        &self.state
+    }
+
+    pub fn app_hash(&self) -> [u8; 32] {
+        self.state.state_root()
+    }
 
     /// ABCI CheckTx equivalent: authenticate and simulate against committed state.
     pub fn check_tx(&self, raw: &[u8]) -> Result<(), AppError> {
@@ -109,8 +119,12 @@ impl DeterministicApplication {
         let mut used = 0usize;
         let mut working = self.state.clone();
         for raw in candidates {
-            if selected.len() >= MAX_PROPOSAL_TRANSACTIONS { break; }
-            let Some(next) = used.checked_add(raw.len()) else { break; };
+            if selected.len() >= MAX_PROPOSAL_TRANSACTIONS {
+                break;
+            }
+            let Some(next) = used.checked_add(raw.len()) else {
+                break;
+            };
             if next > max_bytes { continue; }
             let Ok(signed) = postcard::from_bytes::<SignedTransaction>(raw) else { continue; };
             if signed.verify(&working.chain_id).is_err() { continue; }
@@ -129,7 +143,9 @@ impl DeterministicApplication {
         let mut used = 0usize;
         let mut working = self.state.clone();
         for raw in transactions {
-            let Some(next) = used.checked_add(raw.len()) else { return false; };
+            let Some(next) = used.checked_add(raw.len()) else {
+                return false;
+            };
             if next > max_bytes { return false; }
             let Ok(signed) = postcard::from_bytes::<SignedTransaction>(raw) else { return false; };
             if signed.verify(&working.chain_id).is_err() { return false; }
@@ -159,7 +175,9 @@ impl DeterministicApplication {
         let mut working = self.state.clone();
         let mut results = Vec::with_capacity(transactions.len());
         for raw in transactions {
-            let Some(next) = used.checked_add(raw.len()) else { return Err(AppError::ProposalTooLarge); };
+            let Some(next) = used.checked_add(raw.len()) else {
+                return Err(AppError::ProposalTooLarge);
+            };
             if next > max_bytes { return Err(AppError::ProposalTooLarge); }
             used = next;
             let result = match postcard::from_bytes::<SignedTransaction>(raw) {
@@ -192,9 +210,14 @@ impl DeterministicApplication {
     }
 
     fn persist(&self, height: u64, state: &LedgerState) -> Result<(), AppError> {
-        let snapshot = AppSnapshot { version: FORMAT_VERSION, height, genesis_state: self.genesis_state.clone(), state: state.clone() };
-        let payload = postcard::to_allocvec(&snapshot)
-            .map_err(|e| AppError::Encoding(e.to_string()))?;
+        let snapshot = AppSnapshot {
+            version: FORMAT_VERSION,
+            height,
+            genesis_state: self.genesis_state.clone(),
+            state: state.clone(),
+        };
+        let payload =
+            postcard::to_allocvec(&snapshot).map_err(|e| AppError::Encoding(e.to_string()))?;
         if payload.len() as u64 + MAGIC.len() as u64 > MAX_STATE_BYTES {
             return Err(AppError::ProposalTooLarge);
         }
@@ -204,15 +227,28 @@ impl DeterministicApplication {
             }
         }
         let temp = self.path.with_extension("app-tmp");
-        let mut file: File = OpenOptions::new().create(true).truncate(true).write(true)
-            .open(&temp).map_err(|e| AppError::Io(e.to_string()))?;
-        file.write_all(MAGIC).and_then(|_| file.write_all(&payload)).and_then(|_| file.sync_all())
-            .map_err(|e| { let _ = fs::remove_file(&temp); AppError::Io(e.to_string()) })?;
-        fs::rename(&temp, &self.path)
-            .map_err(|e| { let _ = fs::remove_file(&temp); AppError::Io(e.to_string()) })?;
+        let mut file: File = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&temp)
+            .map_err(|e| AppError::Io(e.to_string()))?;
+        file.write_all(MAGIC)
+            .and_then(|_| file.write_all(&payload))
+            .and_then(|_| file.sync_all())
+            .map_err(|e| {
+                let _ = fs::remove_file(&temp);
+                AppError::Io(e.to_string())
+            })?;
+        fs::rename(&temp, &self.path).map_err(|e| {
+            let _ = fs::remove_file(&temp);
+            AppError::Io(e.to_string())
+        })?;
         if let Some(parent) = self.path.parent() {
             if !parent.as_os_str().is_empty() {
-                if let Ok(dir) = File::open(parent) { let _ = dir.sync_all(); }
+                if let Ok(dir) = File::open(parent) {
+                    let _ = dir.sync_all();
+                }
             }
         }
         Ok(())
@@ -222,12 +258,18 @@ impl DeterministicApplication {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::{Signer, SigningKey};
-    use std::{collections::BTreeMap, time::{SystemTime, UNIX_EPOCH}};
     use crate::{address_from_public_key, auth::signing_bytes, AccountState, Transaction};
+    use ed25519_dalek::{Signer, SigningKey};
+    use std::{
+        collections::BTreeMap,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     fn path() -> PathBuf {
-        let n = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let n = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         std::env::temp_dir().join(format!("fly-app-{}-{n}.bin", std::process::id()))
     }
 
@@ -237,11 +279,28 @@ mod tests {
         let address = address_from_public_key(&public);
         let genesis = LedgerState {
             chain_id: "fly-app-test".into(),
-            accounts: BTreeMap::from([(address.clone(), AccountState { balance: 500, nonce: 0 })]),
+            accounts: BTreeMap::from([(
+                address.clone(),
+                AccountState {
+                    balance: 500,
+                    nonce: 0,
+                },
+            )]),
             fee_pool: 0,
         };
-        let tx = Transaction { chain_id: "fly-app-test".into(), from: address, to: "fly1receiver".into(), nonce: 0, amount: 20, fee: 1 };
-        let signed = SignedTransaction { transaction: tx.clone(), public_key: public, signature: key.sign(&signing_bytes(&tx)).to_bytes() };
+        let tx = Transaction {
+            chain_id: "fly-app-test".into(),
+            from: address,
+            to: "fly1receiver".into(),
+            nonce: 0,
+            amount: 20,
+            fee: 1,
+        };
+        let signed = SignedTransaction {
+            transaction: tx.clone(),
+            public_key: public,
+            signature: key.sign(&signing_bytes(&tx)).to_bytes(),
+        };
         (genesis, key, postcard::to_allocvec(&signed).unwrap())
     }
 
@@ -267,7 +326,9 @@ mod tests {
         let path = path();
         let (genesis, _, raw) = setup();
         let app = DeterministicApplication::open(&path, genesis).unwrap();
-        let selected = app.prepare_proposal(&[vec![0, 1, 2], raw.clone()], 1_000_000).unwrap();
+        let selected = app
+            .prepare_proposal(&[vec![0, 1, 2], raw.clone()], 1_000_000)
+            .unwrap();
         assert_eq!(selected, vec![raw.clone()]);
         assert!(app.process_proposal(&selected, 1_000_000));
         assert!(!app.process_proposal(&[vec![0, 1, 2]], 1_000_000));
