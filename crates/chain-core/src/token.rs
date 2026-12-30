@@ -324,6 +324,15 @@ mod tests {
     }
 
     #[test]
+    fn token_registry_exposes_read_only_definitions() {
+        let r = registry();
+        let token = r.get_token("token-1").unwrap();
+        assert_eq!(token.symbol, "EXT");
+        assert_eq!(r.iter().count(), 1);
+        assert!(r.get_token("missing").is_none());
+    }
+
+    #[test]
     fn decimals_above_limit_rejected() {
         let mut r = TokenRegistry::default();
         assert_eq!(
