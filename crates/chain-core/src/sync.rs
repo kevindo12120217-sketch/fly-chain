@@ -3,10 +3,10 @@
 //! This is a conservative sync primitive, not a background node service.
 //! The remote peer's advertised tip is never treated as proof of validity.
 
-use std::net::TcpStream;
+use std::io::{Read, Write};
 
 use crate::{
-    read_tcp_message, write_tcp_message, CertifiedBlock, PeerMessage,
+    CertifiedBlock, PeerMessage,
     PersistentChain, StorageError, ValidatorSet,
 };
 
@@ -31,7 +31,7 @@ impl From<crate::TcpTransportError> for SyncError {
 /// Requests and atomically applies one bounded block batch from an already
 /// handshaken TCP peer. The caller must enforce peer identity and timeouts.
 pub fn sync_once(
-    stream: &mut TcpStream,
+    stream: &mut (impl Read + Write),
     store: &mut PersistentChain,
     validators: &ValidatorSet,
     limit: u16,
@@ -40,9 +40,9 @@ pub fn sync_once(
         return Err(SyncError::InvalidLimit);
     }
     let from_height = store.height().checked_add(1).ok_or(SyncError::WrongStartHeight)?;
-    write_tcp_message(stream, &PeerMessage::GetBlocks { from_height, limit })?;
+    crate::tcp_transport::write_message_io(stream, &PeerMessage::GetBlocks { from_height, limit })?;
 
-    let response = read_tcp_message(stream)?;
+    let response = crate::tcp_transport::read_message_io(stream)?;
     let blocks: Vec<CertifiedBlock> = match response {
         PeerMessage::Blocks(blocks) => blocks,
         _ => return Err(SyncError::UnexpectedResponse),
