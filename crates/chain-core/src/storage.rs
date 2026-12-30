@@ -13,7 +13,7 @@ use std::{
 
 use crate::{BlockError, CertifiedBlock, Chain, LedgerState, ValidatorSet};
 
-const MAGIC: &[u8; 9] = b"FLYSTORE2";
+const MAGIC: &[u8; 9] = b"FLYSTORE3";
 const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -79,7 +79,7 @@ impl PersistentChain {
         let snapshot: PersistedSnapshot = postcard::from_bytes(&bytes[MAGIC.len()..])
             .map_err(|error| StorageError::Encoding(error.to_string()))?;
 
-        if snapshot.format_version != 2 {
+        if snapshot.format_version != 3 {
             return Err(StorageError::UnsupportedVersion(snapshot.format_version));
         }
         if snapshot.genesis_state != genesis_state {
@@ -167,7 +167,7 @@ impl PersistentChain {
 
     fn persist(&self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
         let snapshot = PersistedSnapshot {
-            format_version: 2,
+            format_version: 3,
             genesis_state: self.genesis_state.clone(),
             certified_blocks: certified_blocks.to_vec(),
         };
@@ -276,13 +276,7 @@ mod tests {
             public_key: sender_key.verifying_key().to_bytes(),
             signature: sender_key.sign(&signing_bytes(&tx)).to_bytes(),
         };
-        let block = Block::new(
-            "fly-store-test",
-            chain.height() + 1,
-            chain.tip_hash(),
-            1_000 + nonce,
-            vec![tx],
-        );
+        let block = chain.build_block(1_000 + nonce, vec![tx]).unwrap();
         let message =
             crate::consensus::block_certificate_signing_bytes("fly-store-test", &block.hash());
         let certificates = validators
@@ -338,10 +332,10 @@ mod tests {
     }
 
     #[test]
-    fn legacy_v1_store_header_is_rejected_without_migration() {
+    fn legacy_v2_store_header_is_rejected_without_migration() {
         let path = temp_path("legacy-v1");
         let (genesis, _, set, _) = setup();
-        fs::write(&path, b"FLYSTORE1legacy-bincode-data").unwrap();
+        fs::write(&path, b"FLYSTORE2legacy-postcard-data").unwrap();
         assert!(matches!(
             PersistentChain::open(&path, genesis, &set),
             Err(StorageError::InvalidMagic)
