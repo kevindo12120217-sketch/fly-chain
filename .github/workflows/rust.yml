@@ -19,6 +19,10 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Run workspace tests
         run: cargo test --workspace --all-targets
+      - name: Trace flagged transitive dependencies
+        run: |
+          cargo tree --workspace -i heapless@0.7.17 || true
+          cargo tree --workspace -i atomic-polyfill@1.0.3 || true
       - name: Install RustSec audit tool
         uses: taiki-e/install-action@cargo-audit
       - name: Audit dependency vulnerabilities
