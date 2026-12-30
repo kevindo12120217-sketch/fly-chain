@@ -3,9 +3,11 @@
 //! This module does NOT verify signatures, encode canonical transactions,
 //! hash state, produce blocks, or run consensus. Never use for real assets.
 
+pub mod auth;
 pub mod block;
 pub mod token;
 
+pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, SignedTransaction};
 pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 
 use std::collections::BTreeMap;
