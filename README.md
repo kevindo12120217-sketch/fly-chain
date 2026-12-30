@@ -115,3 +115,10 @@ Privacy is not a promise of perfect anonymity or untraceability. Endpoint securi
 A minimal blocking TCP transport now reads the fixed 10-byte frame header before allocating the bounded payload, enforces the 2 MiB frame cap, applies read/write timeouts during the symmetric Hello handshake, and rejects peers that announce a different chain ID or protocol version. The peer's advertised height and tip are informational hints only and must never be trusted as consensus state. Loopback tests cover matching and mismatched chain handshakes.
 
 **Security and production limitations:** this transport is plaintext and does not authenticate peer identities, encrypt traffic, discover peers, limit connection counts, score peers, or implement transaction gossip/block synchronization. It is suitable only as an early transport prototype in trusted test environments—not as an internet-facing production node.
+
+
+## Peer registry and sync planning
+
+The core now has a bounded in-memory peer registry. It accepts peer records only after the caller completes a successful TCP Hello handshake, checks chain ID and protocol version again, caps the number of peers, supports peer removal/refresh, and creates bounded `GetBlocks` requests when a peer advertises a higher height.
+
+**Important:** advertised height is only a synchronization hint, not proof of a valid chain. Every received certified block must still pass the configured validator quorum, transaction signatures, parent/height checks, and deterministic state transition before it is committed. The registry does not yet run an accept loop, reconnect peers, discover peers, relay transactions, or execute a complete block download/verification loop.
