@@ -119,12 +119,13 @@ pub fn run_tls_p2p_listener_until(
                 let chain = chain_id.clone();
                 let pins = trusted_peer_leaf_sha256.clone();
                 let shared = Arc::clone(&store);
-                let spawn_result = thread::Builder::new()
-                    .name("fly-p2p-peer".into())
-                    .spawn(move || {
-                        let _guard = PeerConnectionGuard;
-                        let _ = serve_peer(socket, config, &chain, &pins, shared);
-                    });
+                let spawn_result =
+                    thread::Builder::new()
+                        .name("fly-p2p-peer".into())
+                        .spawn(move || {
+                            let _guard = PeerConnectionGuard;
+                            let _ = serve_peer(socket, config, &chain, &pins, shared);
+                        });
                 match spawn_result {
                     Ok(handle) => peer_threads.push(handle),
                     Err(error) => {
