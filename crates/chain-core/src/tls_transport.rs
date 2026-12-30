@@ -133,6 +133,59 @@ pub fn accept_tls_for_validator(
     Ok(stream)
 }
 
+/// Establish a TLS client session and pin the server leaf certificate to a
+/// validator identity from trusted local configuration.
+pub fn connect_tls_for_validator(
+    socket: TcpStream,
+    config: Arc<ClientConfig>,
+    name: ServerName<'static>,
+    expected_leaf_sha256: [u8; 32],
+) -> Result<rustls::StreamOwned<rustls::ClientConnection, TcpStream>, String> {
+    let stream = connect_tls(socket, config, name)?;
+    let certificates = stream
+        .conn
+        .peer_certificates()
+        .ok_or_else(|| "TLS server did not present a certificate".to_string())?;
+    let leaf = certificates
+        .first()
+        .ok_or_else(|| "TLS server certificate chain is empty".to_string())?;
+    let actual: [u8; 32] = Sha256::digest(leaf.as_ref()).into();
+    if actual != expected_leaf_sha256 {
+        return Err("TLS server certificate is not bound to the expected validator".into());
+    }
+    Ok(stream)
+}
+
+/// Exchange the bounded P2P Hello message only after a TLS handshake has
+/// authenticated the transport certificate. Both sides must use the same chain.
+pub fn exchange_tls_hello<S: std::io::Read + std::io::Write>(
+    stream: &mut S,
+    local_hello: &crate::PeerMessage,
+    expected_chain_id: &str,
+) -> Result<crate::PeerMessage, String> {
+    use crate::p2p::{P2P_PROTOCOL_VERSION, MAX_CHAIN_ID_BYTES};
+    use crate::PeerMessage;
+
+    if expected_chain_id.is_empty() || expected_chain_id.len() > MAX_CHAIN_ID_BYTES {
+        return Err("invalid expected chain ID".into());
+    }
+    match local_hello {
+        PeerMessage::Hello { protocol_version, chain_id, .. }
+            if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => {}
+        _ => return Err("local TLS P2P Hello is invalid".into()),
+    }
+
+    crate::tcp_transport::write_message_io(stream, local_hello)
+        .map_err(|error| format!("TLS P2P Hello write failed: {error:?}"))?;
+    let remote = crate::tcp_transport::read_message_io(stream)
+        .map_err(|error| format!("TLS P2P Hello read failed: {error:?}"))?;
+    match &remote {
+        PeerMessage::Hello { protocol_version, chain_id, .. }
+            if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => Ok(remote),
+        _ => Err("TLS peer Hello has an invalid protocol version or chain ID".into()),
+    }
+}
+
 /// Parse a DNS server name for use with rustls client connections.
 pub fn server_name(name: &str) -> Result<ServerName<'static>, String> {
     ServerName::try_from(name.to_owned()).map_err(|_| "invalid TLS server name".into())
@@ -152,6 +205,27 @@ mod tests {
     fn rejects_empty_server_trust_configuration() {
         let key = PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(vec![1, 2, 3]));
         assert!(mutual_tls_server_config(Vec::new(), Vec::new(), key).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_local_tls_hello_before_io() {
+        let mut stream = std::io::Cursor::new(Vec::<u8>::new());
+        let invalid = crate::PeerMessage::Ping { nonce: 1 };
+        assert!(exchange_tls_hello(&mut stream, &invalid, "fly-test").is_err());
+        assert!(stream.get_ref().is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_expected_chain_id_before_io() {
+        let mut stream = std::io::Cursor::new(Vec::<u8>::new());
+        let hello = crate::PeerMessage::Hello {
+            protocol_version: crate::p2p::P2P_PROTOCOL_VERSION,
+            chain_id: "fly-test".into(),
+            best_height: 0,
+            tip_hash: [0; 32],
+        };
+        assert!(exchange_tls_hello(&mut stream, &hello, "").is_err());
+        assert!(stream.get_ref().is_empty());
     }
 
     #[test]
