@@ -328,6 +328,33 @@ mod tests {
     }
 
     #[test]
+    fn stale_height_round_and_step_are_rejected() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[47; 32]);
+        let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        store
+            .sign_vote(10, 2, VoteStep::Precommit, [1; 32], &key)
+            .unwrap();
+
+        assert_eq!(
+            store.sign_vote(9, 9, VoteStep::Precommit, [2; 32], &key),
+            Err(ValidatorSafetyError::StaleVote)
+        );
+        assert_eq!(
+            store.sign_vote(10, 1, VoteStep::Precommit, [3; 32], &key),
+            Err(ValidatorSafetyError::StaleVote)
+        );
+        assert_eq!(
+            store.sign_vote(10, 2, VoteStep::Prevote, [4; 32], &key),
+            Err(ValidatorSafetyError::StaleVote)
+        );
+        store
+            .sign_vote(11, 0, VoteStep::Propose, [5; 32], &key)
+            .unwrap();
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn journal_is_bound_to_chain_and_validator() {
         let path = path();
         let key = SigningKey::from_bytes(&[44; 32]);
