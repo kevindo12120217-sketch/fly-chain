@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod block;
+pub mod consensus;
 pub mod stablecoin;
 pub mod token;
 
