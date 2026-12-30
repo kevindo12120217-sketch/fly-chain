@@ -20,6 +20,7 @@ use crate::address_from_public_key;
 const MAGIC: &[u8; 8] = b"FLYSAFE1";
 const FORMAT_VERSION: u32 = 1;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CHAIN_ID_BYTES: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum VoteStep {
@@ -57,6 +58,7 @@ pub enum ValidatorSafetyError {
     ConflictingVote,
     StaleVote,
     FileTooLarge,
+    InvalidChainId,
     Encoding(String),
 }
 
@@ -76,6 +78,9 @@ impl ValidatorSafetyStore {
     ) -> Result<Self, ValidatorSafetyError> {
         let path = path.as_ref().to_path_buf();
         let chain_id = chain_id.into();
+        if chain_id.is_empty() || chain_id.len() > MAX_CHAIN_ID_BYTES {
+            return Err(ValidatorSafetyError::InvalidChainId);
+        }
         let public_key = signing_key.verifying_key().to_bytes();
         let validator_address = address_from_public_key(&public_key);
 
@@ -352,6 +357,21 @@ mod tests {
             .sign_vote(11, 0, VoteStep::Propose, [5; 32], &key)
             .unwrap();
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn empty_or_oversized_chain_id_is_rejected() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[49; 32]);
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "", &key),
+            Err(ValidatorSafetyError::InvalidChainId)
+        ));
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "x".repeat(MAX_CHAIN_ID_BYTES + 1), &key),
+            Err(ValidatorSafetyError::InvalidChainId)
+        ));
+        assert!(!path.exists());
     }
 
     #[test]
