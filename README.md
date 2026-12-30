@@ -60,6 +60,24 @@ cargo test --workspace --all-targets
 
 **Important limitations:** this is not a live peer-to-peer blockchain. It does not yet verify transaction signatures, implement consensus/finality, persist blocks, enforce production genesis/supply rules, or provide shielded transactions. SHA-256 block linking alone does not make a chain secure. Do not use this prototype for real funds.
 
+## Transaction authentication prototype
+
+The core now also includes an Ed25519 authentication path:
+
+- transactions are signed over a versioned, domain-separated, length-prefixed payload;
+- the signature is bound to the expected chain ID;
+- the sender address must match the public key under the current prototype address derivation;
+- authenticated block execution checks every signature and verifies that the signed transactions exactly match the block payload before applying state;
+- tests cover valid signatures, cross-chain replay attempts, payload tampering, sender/key mismatch, and authenticated block rejection.
+
+Run locally:
+
+```sh
+cargo test --workspace --all-targets
+```
+
+The current `fly1 + SHA-256(public key)` address format is provisional and must not be treated as a finalized wallet/address standard. The prototype does not yet implement secure key generation/storage, wallet signing, transaction mempool, peer networking, consensus, validator identity, persistent state, or shielded transactions. The lower-level unsigned block method remains a prototype execution/testing interface; production nodes must only accept authenticated transactions through a fully specified consensus validation pipeline.
+
 ## Important
 
 Privacy is not a promise of perfect anonymity or untraceability. Endpoint security, network metadata, exchanges, counterparties, and user behavior can reveal information. An exchange controls its own customer records and identity checks; FLY cannot erase or override those records. Never send private keys, seed phrases, passwords, or API tokens to contributors. Never use this prototype to custody real funds.
