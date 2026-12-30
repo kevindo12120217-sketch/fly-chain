@@ -11,6 +11,7 @@ Independent blockchain research and development project for the Flysmartglobal e
 - Native asset name: FLY.
 - Proposed maximum supply: 1,000,000,000 FLY (subject to final tokenomics and genesis decisions).
 - Target clients: Android and iPhone wallets, plus a web explorer and Flysmartglobal payment integration.
+- Long-term interoperability goal: TRON, Solana, BNB Smart Chain, and Ethereum, using separately reviewed network adapters and bridge integrations.
 - Initial engineering priority: protocol specification, safe implementation, tests, and testnet readiness.
 
 ## Repository layout
@@ -19,6 +20,7 @@ Independent blockchain research and development project for the Flysmartglobal e
 - `docs/CONSENSUS.md` — consensus requirements and safety assumptions.
 - `docs/TOKENOMICS.md` — decisions required before defining genesis supply.
 - `docs/SECURITY.md` — security and release gates.
+- `docs/CROSS_CHAIN_SECURITY.md` — cross-chain architecture and security requirements for TRON, Solana, BNB Smart Chain, and Ethereum.
 - `crates/chain-core` — minimal Rust core scaffold.
 - `config/genesis.example.json` — explicitly non-production genesis example.
 
