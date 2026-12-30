@@ -3,14 +3,7 @@
 //! Starts a serving-only P2P node. It verifies/replays the local certified
 //! chain store before listening. It does not run block production or BFT rounds.
 
-use std::{
-    env,
-    fs::File,
-    io::BufReader,
-    net::TcpListener,
-    process,
-    sync::Arc,
-};
+use std::{env, fs::File, io::BufReader, net::TcpListener, process, sync::Arc};
 
 use fly_chain_core::{
     mutual_tls_server_config, open_shared_store, run_tls_p2p_listener, LedgerState, ValidatorSet,
@@ -26,7 +19,9 @@ fn usage() {
 
 fn parse_hex32(value: &str, label: &str) -> Result<[u8; 32], String> {
     if value.len() != 64 {
-        return Err(format!("{label} must contain exactly 64 hexadecimal characters"));
+        return Err(format!(
+            "{label} must contain exactly 64 hexadecimal characters"
+        ));
     }
     let mut bytes = [0u8; 32];
     for (index, byte) in bytes.iter_mut().enumerate() {
@@ -36,15 +31,24 @@ fn parse_hex32(value: &str, label: &str) -> Result<[u8; 32], String> {
     Ok(bytes)
 }
 
-fn read_certificates(path: &str) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>, String> {
-    let file = File::open(path).map_err(|error| format!("cannot open certificate file {path}: {error}"))?;
+fn read_certificates(
+    path: &str,
+) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>, String> {
+    let file = File::open(path)
+        .map_err(|error| format!("cannot open certificate file {path}: {error}"))?;
     rustls_pemfile::certs(&mut BufReader::new(file))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("cannot parse certificates in {path}: {error}"))
 }
 
-fn required<'a>(values: &'a std::collections::BTreeMap<String, String>, key: &str) -> Result<&'a str, String> {
-    values.get(key).map(String::as_str).ok_or_else(|| format!("missing --{key}"))
+fn required<'a>(
+    values: &'a std::collections::BTreeMap<String, String>,
+    key: &str,
+) -> Result<&'a str, String> {
+    values
+        .get(key)
+        .map(String::as_str)
+        .ok_or_else(|| format!("missing --{key}"))
 }
 
 fn run() -> Result<(), String> {
@@ -55,8 +59,12 @@ fn run() -> Result<(), String> {
             usage();
             return Ok(());
         }
-        let key = arg.strip_prefix("--").ok_or_else(|| format!("unexpected argument: {arg}"))?;
-        let value = args.next().ok_or_else(|| format!("missing value for --{key}"))?;
+        let key = arg
+            .strip_prefix("--")
+            .ok_or_else(|| format!("unexpected argument: {arg}"))?;
+        let value = args
+            .next()
+            .ok_or_else(|| format!("missing value for --{key}"))?;
         if values.insert(key.to_owned(), value).is_some() {
             return Err(format!("duplicate argument --{key}"));
         }
@@ -100,7 +108,9 @@ fn run() -> Result<(), String> {
     let store = open_shared_store(store_path, genesis, &validators)
         .map_err(|error| format!("chain store recovery failed: {error:?}"))?;
     let recovered = {
-        let guard = store.lock().map_err(|_| "chain store lock poisoned".to_string())?;
+        let guard = store
+            .lock()
+            .map_err(|_| "chain store lock poisoned".to_string())?;
         (guard.height(), guard.tip_hash())
     };
     let listener = TcpListener::bind(listen)
@@ -109,7 +119,10 @@ fn run() -> Result<(), String> {
     println!("FLY CHAIN serving node started");
     println!("node_id={node_id}");
     println!("chain_id={chain_id}");
-    println!("listen={}", listener.local_addr().map_err(|e| e.to_string())?);
+    println!(
+        "listen={}",
+        listener.local_addr().map_err(|e| e.to_string())?
+    );
     println!("recovered_height={}", recovered.0);
     println!("trusted_validator_certificates={}", pins.len());
     println!("mode=authenticated-tls-serving-only; consensus=disabled");
