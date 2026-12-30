@@ -125,6 +125,40 @@ impl RecoveryRegistry {
         )
     }
 
+    /// Records a 4-of-7 approved containment request. No asset state is changed.
+    pub fn record_council_containment(
+        &mut self,
+        council: &RecoveryCouncil,
+        proposal: &ContainmentProposal,
+        signatures: &[RecoveryCouncilSignature],
+        current_height: u64,
+        expected_policy_version: u32,
+    ) -> Result<[u8; 32], RecoveryError> {
+        let incident = self.incidents.get(&proposal.incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?;
+        if incident.status != IncidentStatus::Detected || incident.asset_id != proposal.asset_id {
+            return Err(RecoveryError::InvalidTransition);
+        }
+        let claim_key = (proposal.incident_id.clone(), proposal.action_nonce);
+        if self.used_claim_nonces.contains(&claim_key) {
+            return Err(RecoveryError::ClaimAlreadyUsed);
+        }
+        council.verify_containment(proposal, signatures, current_height, expected_policy_version)?;
+        let proposal_hash: [u8; 32] = Sha256::digest(proposal.signing_bytes()?).into();
+        self.append(
+            &proposal.incident_id,
+            RecoveryEventKind::ContainmentRecorded {
+                scope: proposal.scope.clone(),
+                evidence_hash: proposal_hash,
+            },
+        )?;
+        self.used_claim_nonces.insert(claim_key);
+        self.incidents.get_mut(&proposal.incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?
+            .status = IncidentStatus::ContainmentRecorded;
+        Ok(proposal_hash)
+    }
+
     /// Records a proposed containment action; it does not actually pause/freeze assets.
     pub fn record_containment(
         &mut self,
@@ -438,6 +472,44 @@ pub struct RecoveryCouncilSignature {
     pub signature: [u8; 64],
 }
 
+/// Council-authorized containment request. This records authorization only;
+/// it does not execute a token freeze or alter consensus state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainmentProposal {
+    pub chain_id: String,
+    pub incident_id: String,
+    pub asset_id: String,
+    pub scope: String,
+    pub action_nonce: u64,
+    pub expiry_height: u64,
+    pub policy_version: u32,
+}
+
+impl ContainmentProposal {
+    pub fn signing_bytes(&self) -> Result<Vec<u8>, RecoveryError> {
+        if !RecoveryRegistry::valid_id(&self.chain_id)
+            || !RecoveryRegistry::valid_id(&self.incident_id)
+            || !RecoveryRegistry::valid_id(&self.asset_id)
+            || !RecoveryRegistry::valid_id(&self.scope)
+        {
+            return Err(RecoveryError::InvalidIdentifier);
+        }
+        let mut out = b"FLY_CONTAINMENT_PROPOSAL_V1".to_vec();
+        fn put(out: &mut Vec<u8>, bytes: &[u8]) {
+            out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+            out.extend_from_slice(bytes);
+        }
+        put(&mut out, self.chain_id.as_bytes());
+        put(&mut out, self.incident_id.as_bytes());
+        put(&mut out, self.asset_id.as_bytes());
+        put(&mut out, self.scope.as_bytes());
+        out.extend_from_slice(&self.action_nonce.to_le_bytes());
+        out.extend_from_slice(&self.expiry_height.to_le_bytes());
+        out.extend_from_slice(&self.policy_version.to_le_bytes());
+        Ok(out)
+    }
+}
+
 /// Fixed 4-of-7 Ed25519 recovery council. Membership is immutable after
 /// construction; key rotation requires deploying a separately governed policy.
 /// This verifies cryptographic authorization only, not organizational independence.
@@ -472,6 +544,40 @@ impl RecoveryCouncil {
             return Err(RecoveryError::InvalidIdentifier);
         }
         Ok(Self { chain_id, members })
+    }
+
+    /// Verify a 4-of-7 council certificate for an exact containment request.
+    pub fn verify_containment(
+        &self,
+        proposal: &ContainmentProposal,
+        signatures: &[RecoveryCouncilSignature],
+        current_height: u64,
+        expected_policy_version: u32,
+    ) -> Result<(), RecoveryError> {
+        use ed25519_dalek::{Signature, VerifyingKey};
+        let message = proposal.signing_bytes()?;
+        if proposal.chain_id != self.chain_id
+            || proposal.expiry_height < current_height
+            || proposal.policy_version != expected_policy_version
+        {
+            return Err(RecoveryError::InvalidTransition);
+        }
+        let mut seen = BTreeSet::new();
+        for approval in signatures {
+            if !seen.insert(approval.signer_address.as_str()) {
+                return Err(RecoveryError::InvalidTransition);
+            }
+            let key = self.members.get(&approval.signer_address)
+                .ok_or(RecoveryError::InvalidTransition)?;
+            let verifying_key = VerifyingKey::from_bytes(key)
+                .map_err(|_| RecoveryError::InvalidTransition)?;
+            verifying_key.verify_strict(&message, &Signature::from_bytes(&approval.signature))
+                .map_err(|_| RecoveryError::InvalidTransition)?;
+        }
+        if seen.len() < Self::THRESHOLD {
+            return Err(RecoveryError::InvalidTransition);
+        }
+        Ok(())
     }
 
     pub fn verify(
@@ -567,6 +673,64 @@ mod council_tests {
             council.verify(&proposal(), &approvals(&keys, &proposal(), 4), 50, 1),
             Ok(())
         );
+    }
+
+    #[test]
+    fn council_containment_requires_four_signatures_and_binds_scope() {
+        let keys = council_keys();
+        let council = RecoveryCouncil::new(
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        ).unwrap();
+        let proposal = ContainmentProposal {
+            chain_id: "fly-test-1".into(),
+            incident_id: "incident-9".into(),
+            asset_id: "FLY".into(),
+            scope: "freeze:FLY".into(),
+            action_nonce: 77,
+            expiry_height: 100,
+            policy_version: 1,
+        };
+        let bytes = proposal.signing_bytes().unwrap();
+        let signatures: Vec<_> = keys.iter().take(4).map(|k| RecoveryCouncilSignature {
+            signer_address: crate::address_from_public_key(&k.verifying_key().to_bytes()),
+            signature: k.sign(&bytes).to_bytes(),
+        }).collect();
+        let mut registry = RecoveryRegistry::default();
+        registry.open_incident("incident-9".into(), "FLY".into(), 10, [1; 32]).unwrap();
+        assert!(registry.record_council_containment(&council, &proposal, &signatures, 50, 1).is_ok());
+        assert_eq!(registry.incident("incident-9").unwrap().status, IncidentStatus::ContainmentRecorded);
+        assert_eq!(registry.events().len(), 2);
+        // This is an authorization/audit record only, not an executed freeze.
+    }
+
+    #[test]
+    fn council_containment_rejects_replay_and_modified_scope() {
+        let keys = council_keys();
+        let council = RecoveryCouncil::new(
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        ).unwrap();
+        let proposal = ContainmentProposal {
+            chain_id: "fly-test-1".into(), incident_id: "incident-9".into(),
+            asset_id: "FLY".into(), scope: "freeze:FLY".into(),
+            action_nonce: 77, expiry_height: 100, policy_version: 1,
+        };
+        let bytes = proposal.signing_bytes().unwrap();
+        let signatures: Vec<_> = keys.iter().take(4).map(|k| RecoveryCouncilSignature {
+            signer_address: crate::address_from_public_key(&k.verifying_key().to_bytes()),
+            signature: k.sign(&bytes).to_bytes(),
+        }).collect();
+        let mut registry = RecoveryRegistry::default();
+        registry.open_incident("incident-9".into(), "FLY".into(), 10, [1; 32]).unwrap();
+        registry.record_council_containment(&council, &proposal, &signatures, 50, 1).unwrap();
+        assert_eq!(
+            registry.record_council_containment(&council, &proposal, &signatures, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
+        let mut changed = proposal.clone();
+        changed.scope = "freeze:OTHER".into();
+        assert_eq!(council.verify_containment(&changed, &signatures, 50, 1), Err(RecoveryError::InvalidTransition));
     }
 
     #[test]
@@ -892,6 +1056,23 @@ impl PersistentRecoveryRegistry {
         evidence: [u8; 32],
     ) -> Result<(), RecoveryStorageError> {
         self.commit(|r| r.record_containment(id, scope, evidence))
+    }
+
+    pub fn record_council_containment(
+        &mut self,
+        council: &RecoveryCouncil,
+        proposal: &ContainmentProposal,
+        signatures: &[RecoveryCouncilSignature],
+        height: u64,
+        policy_version: u32,
+    ) -> Result<[u8; 32], RecoveryStorageError> {
+        let mut next = self.registry.clone();
+        let hash = next.record_council_containment(
+            council, proposal, signatures, height, policy_version,
+        ).map_err(RecoveryStorageError::Recovery)?;
+        self.persist(&next)?;
+        self.registry = next;
+        Ok(hash)
     }
 
     pub fn record_verification(
