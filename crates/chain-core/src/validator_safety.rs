@@ -79,13 +79,13 @@ impl ValidatorSafetyStore {
         let validator_address = address_from_public_key(&public_key);
 
         if path.exists() {
-            let metadata = fs::metadata(&path)
-                .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+            let metadata =
+                fs::metadata(&path).map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
             if metadata.len() > MAX_FILE_BYTES {
                 return Err(ValidatorSafetyError::FileTooLarge);
             }
-            let bytes = fs::read(&path)
-                .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+            let bytes =
+                fs::read(&path).map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
             if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
                 return Err(ValidatorSafetyError::InvalidFile);
             }
@@ -167,7 +167,13 @@ impl ValidatorSafetyStore {
         }
 
         let signature = signing_key
-            .sign(&vote_signing_bytes(&self.chain_id, height, round, step, &block_hash))
+            .sign(&vote_signing_bytes(
+                &self.chain_id,
+                height,
+                round,
+                step,
+                &block_hash,
+            ))
             .to_bytes();
         let mut next_votes = self.votes.clone();
         next_votes.push(PersistedVote {
