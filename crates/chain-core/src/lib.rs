@@ -12,6 +12,7 @@ pub mod token;
 
 pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, SignedTransaction};
 pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
+pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
 
 use std::collections::BTreeMap;
 
