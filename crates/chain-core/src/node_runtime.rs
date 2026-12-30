@@ -94,9 +94,10 @@ pub fn run_tls_p2p_listener_until(
         ));
     }
 
+    let mut peer_threads = Vec::new();
     loop {
         if stop.load(Ordering::Acquire) {
-            return Ok(());
+            break;
         }
         match listener.accept() {
             Ok((socket, _peer_address)) => {
@@ -118,16 +119,18 @@ pub fn run_tls_p2p_listener_until(
                 let chain = chain_id.clone();
                 let pins = trusted_peer_leaf_sha256.clone();
                 let shared = Arc::clone(&store);
-                let spawn_result =
-                    thread::Builder::new()
-                        .name("fly-p2p-peer".into())
-                        .spawn(move || {
-                            let _guard = PeerConnectionGuard;
-                            let _ = serve_peer(socket, config, &chain, &pins, shared);
-                        });
-                if let Err(error) = spawn_result {
-                    ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
-                    return Err(NodeRuntimeError::Io(error.to_string()));
+                let spawn_result = thread::Builder::new()
+                    .name("fly-p2p-peer".into())
+                    .spawn(move || {
+                        let _guard = PeerConnectionGuard;
+                        let _ = serve_peer(socket, config, &chain, &pins, shared);
+                    });
+                match spawn_result {
+                    Ok(handle) => peer_threads.push(handle),
+                    Err(error) => {
+                        ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
+                        return Err(NodeRuntimeError::Io(error.to_string()));
+                    }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -136,6 +139,15 @@ pub fn run_tls_p2p_listener_until(
             Err(error) => return Err(NodeRuntimeError::Io(error.to_string())),
         }
     }
+
+    // Stop accepting first, then wait for every admitted peer handler to exit.
+    // Each handler has bounded socket I/O timeouts, so this drain is bounded.
+    for handle in peer_threads {
+        handle
+            .join()
+            .map_err(|_| NodeRuntimeError::Io("peer handler thread panicked".into()))?;
+    }
+    Ok(())
 }
 
 fn serve_peer(
