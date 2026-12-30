@@ -85,9 +85,7 @@ impl DeterministicApplication {
     /// Open a persisted application state, or initialize it from genesis.
     pub(crate) fn open(path: impl AsRef<Path>, genesis: LedgerState) -> Result<Self, AppError> {
         let path = path.as_ref().to_path_buf();
-        if genesis.chain_id.is_empty()
-            || genesis.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES
-        {
+        if genesis.chain_id.is_empty() || genesis.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES {
             return Err(AppError::InvalidChainId);
         }
         if !path.exists() {
