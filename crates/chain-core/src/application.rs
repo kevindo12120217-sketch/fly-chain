@@ -38,6 +38,7 @@ fn open_private_state_file(path: &Path) -> Result<File, AppError> {
 }
 pub const MAX_PROPOSAL_TRANSACTIONS: usize = 4096;
 pub const MAX_SIGNED_TRANSACTION_BYTES: usize = 4096;
+pub const MAX_APPLICATION_CHAIN_ID_BYTES: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppError {
@@ -46,6 +47,7 @@ pub enum AppError {
     InvalidStore,
     UnsupportedVersion(u32),
     WrongChain,
+    InvalidChainId,
     InvalidTransaction(AuthenticationError),
     Execution(TransactionError),
     NoPendingFinalize,
@@ -83,6 +85,11 @@ impl DeterministicApplication {
     /// Open a persisted application state, or initialize it from genesis.
     pub(crate) fn open(path: impl AsRef<Path>, genesis: LedgerState) -> Result<Self, AppError> {
         let path = path.as_ref().to_path_buf();
+        if genesis.chain_id.is_empty()
+            || genesis.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES
+        {
+            return Err(AppError::InvalidChainId);
+        }
         if !path.exists() {
             let app = Self {
                 path,
@@ -106,6 +113,13 @@ impl DeterministicApplication {
             .map_err(|e| AppError::Encoding(e.to_string()))?;
         if snapshot.version != FORMAT_VERSION {
             return Err(AppError::UnsupportedVersion(snapshot.version));
+        }
+        if snapshot.state.chain_id.is_empty()
+            || snapshot.state.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES
+            || snapshot.genesis_state.chain_id.is_empty()
+            || snapshot.genesis_state.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES
+        {
+            return Err(AppError::InvalidChainId);
         }
         if snapshot.genesis_state.state_root() != genesis.state_root() {
             return Err(AppError::WrongChain);
@@ -405,6 +419,22 @@ mod tests {
             signature: key.sign(&signing_bytes(&tx)).to_bytes(),
         };
         (genesis, key, postcard::to_allocvec(&signed).unwrap())
+    }
+
+    #[test]
+    fn application_rejects_empty_or_oversized_genesis_chain_ids() {
+        let path = path();
+        let mut empty = LedgerState::new("");
+        assert_eq!(
+            DeterministicApplication::open(&path, empty.clone()).err(),
+            Some(AppError::InvalidChainId)
+        );
+        empty.chain_id = "x".repeat(MAX_APPLICATION_CHAIN_ID_BYTES + 1);
+        assert_eq!(
+            DeterministicApplication::open(&path, empty).err(),
+            Some(AppError::InvalidChainId)
+        );
+        assert!(!path.exists());
     }
 
     #[cfg(unix)]
