@@ -31,6 +31,6 @@ jobs:
       - name: Run workspace tests
         run: cargo test --workspace --all-targets
       - name: Install RustSec audit tool
-        run: cargo install cargo-audit --locked
+        uses: taiki-e/install-action@cargo-audit
       - name: Audit dependency vulnerabilities
         run: cargo audit
