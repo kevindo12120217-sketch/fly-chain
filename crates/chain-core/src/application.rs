@@ -10,12 +10,32 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(unix)]
+use std::os::unix::{fs::OpenOptionsExt, fs::PermissionsExt};
+
 use crate::{auth::SignedTransaction, AuthenticationError, LedgerState, TransactionError};
 use serde::{Deserialize, Serialize};
 
 const MAGIC: &[u8; 8] = b"FLYAPP01";
 const FORMAT_VERSION: u32 = 1;
 const MAX_STATE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Create/truncate application state files with owner-only permissions.
+/// Existing files are tightened as well; non-Unix deployments must enforce
+/// equivalent filesystem ACLs outside this crate.
+fn open_private_state_file(path: &Path) -> Result<File, AppError> {
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options
+        .open(path)
+        .map_err(|e| AppError::Io(e.to_string()))?;
+    #[cfg(unix)]
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(|e| AppError::Io(e.to_string()))?;
+    Ok(file)
+}
 pub const MAX_PROPOSAL_TRANSACTIONS: usize = 4096;
 pub const MAX_SIGNED_TRANSACTION_BYTES: usize = 4096;
 
@@ -315,12 +335,7 @@ impl DeterministicApplication {
             }
         }
         let temp = self.path.with_extension("app-tmp");
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temp)
-            .map_err(|e| AppError::Io(e.to_string()))?;
+        let mut file: File = open_private_state_file(&temp)?;
         file.write_all(MAGIC)
             .and_then(|_| file.write_all(&payload))
             .and_then(|_| file.sync_all())
@@ -390,6 +405,17 @@ mod tests {
             signature: key.sign(&signing_bytes(&tx)).to_bytes(),
         };
         (genesis, key, postcard::to_allocvec(&signed).unwrap())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persisted_application_snapshot_is_private() {
+        let path = path();
+        let (genesis, _, _) = setup();
+        let _app = DeterministicApplication::open(&path, genesis).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let _ = fs::remove_file(path);
     }
 
     #[test]
