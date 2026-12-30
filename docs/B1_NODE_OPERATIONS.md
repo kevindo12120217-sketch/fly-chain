@@ -1,0 +1,95 @@
+# B1 — Node runtime operations
+
+This document describes the current **serving-only** FLY CHAIN node runtime.
+It is an engineering prototype, not a validator consensus implementation or a
+mainnet deployment guide.
+
+## Current capabilities
+
+- Opens the local persistent chain store and replays every stored certified
+  block against the configured validator set before listening.
+- Serves bounded P2P Hello, Ping/Pong, and certified-block range requests over
+  mutual TLS.
+- Requires the remote peer certificate to chain to configured CA roots and
+  match an out-of-band SHA-256 leaf-certificate pin.
+- Optionally synchronizes from an ordered list of trusted seed endpoints.
+  Failed endpoints are skipped; the next seed is tried. A later retry starts
+  again from the first endpoint.
+- Checks chain ID, protocol version, response bounds, contiguous block heights,
+  transaction signatures, validator certificates, and local tip stability
+  before committing a received batch.
+- Uses bounded peer counts, socket timeouts, and a stoppable listener/sync
+  worker API.
+
+## CLI
+
+Required options:
+
+```text
+fly-node \
+  --chain-id fly-testnet \
+  --node-id node-a \
+  --store ./data/fly-chain.store \
+  --validators <comma-separated-64-hex-validator-public-keys> \
+  --listen 0.0.0.0:7443 \
+  --tls-cert ./certs/node-a-server-chain.pem \
+  --tls-key ./certs/node-a-server-key.pem \
+  --client-ca ./certs/validator-client-ca.pem \
+  --peer-pins <comma-separated-sha256-leaf-pins>
+```
+
+Optional outbound sync:
+
+```text
+  --sync-peers 10.0.0.2:7443,10.0.0.3:7443 \
+  --peer-server-name node-seed.flychain.internal \
+  --peer-ca ./certs/seed-ca.pem \
+  --client-cert ./certs/node-a-client-chain.pem \
+  --client-key ./certs/node-a-client-key.pem \
+  --peer-pin <sha256-leaf-pin>
+```
+
+The legacy singular `--sync-peer` option is accepted for compatibility.
+The current CLI uses one outbound TLS server name and one outbound leaf pin
+for all configured seed addresses. Configure endpoints that intentionally
+share that certificate identity, or use a separately managed configuration
+when seeds have distinct identities. Do not disable certificate verification.
+
+## Provisioning requirements
+
+1. Generate private keys on the target node or in an approved secret manager.
+   Never commit private keys, passwords, or production certificates to Git.
+2. Issue separate server and client certificates from the operator-controlled
+   CA. Use unique node identities and short, managed validity periods.
+3. Verify the SHA-256 fingerprint of each leaf certificate through a trusted,
+   independent channel before configuring pins.
+4. Keep validator public keys, genesis state, chain ID, and certificate
+   inventory under change control. The validator set must match the set used to
+   certify stored blocks.
+5. Restrict the P2P port at the network firewall to known validator networks.
+   The process-level peer cap is not a substitute for network controls.
+6. Back up the store before upgrades. Test restore and replay against the
+   exact genesis and validator set before replacing a live data directory.
+
+## Important limitations — B1 is not mainnet-ready
+
+- The CLI currently creates an empty genesis state. It does not load a
+  production genesis allocation/configuration file.
+- The node serves certified blocks; it does not produce blocks, run BFT rounds,
+  accept transaction submission, or implement a mempool RPC.
+- Seed failover is ordered and sequential, not peer discovery, quorum-based
+  source selection, or Byzantine peer scoring.
+- The current CLI does not yet wire operating-system shutdown signals into the
+  stoppable listener/sync APIs. The library APIs can be stopped by their caller.
+- Accepted peer handler threads are detached; shutdown does not yet drain and
+  join every active peer handler.
+- A certificate pin authenticates a TLS key, not the validator's consensus
+  authority by itself. Keep the pin-to-validator registry authoritative.
+- Local filesystem snapshots are not rollback-resistant. A copied or restored
+  old data volume can roll back local state.
+- No multi-process network acceptance test or external penetration test has
+  been completed for this runtime.
+
+Do not use this prototype to custody real assets, issue FLYUSD, or advertise a
+production blockchain. Those gates are tracked in
+`PRODUCTION_SECURITY_IMPLEMENTATION_PLAN.md`.
