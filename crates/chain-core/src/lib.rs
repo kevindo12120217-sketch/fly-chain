@@ -162,7 +162,7 @@ impl LedgerState {
     /// Computes a deterministic commitment to this ledger snapshot.
     ///
     /// This is a state fingerprint for tooling and future block state-root
-    /// integration; current block headers do not yet commit to this value.
+    /// integration. Block headers commit to this value and block hashes cover it.
     pub fn state_root(&self) -> [u8; 32] {
         use sha2::{Digest, Sha256};
 
