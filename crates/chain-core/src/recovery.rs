@@ -1,10 +1,10 @@
 //! Emergency asset recovery incident registry (safe prototype only).
 //!
-//! This module records incident workflow and audit events and verifies 4-of-7
-//! Ed25519 proposal certificates. It does NOT freeze balances, burn tokens,
-//! mint replacements, persist events, or provide production key governance.
-//! Callers must not expose state-changing methods as privileged APIs until
-//! authorization, durable consensus storage, and governance integration exist.
+//! This module records incident workflow and audit events, verifies 4-of-7
+//! Ed25519 proposal certificates, and provides a durable single-process
+//! snapshot wrapper. It does NOT freeze balances, burn tokens, mint
+//! replacements, or provide consensus-replicated storage or production key
+//! governance. State-changing methods require trusted caller authorization.
 
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -917,6 +917,25 @@ impl PersistentRecoveryRegistry {
         self.persist(&next)?;
         self.registry = next;
         Ok(hash)
+    }
+
+    
+    /// Persistently closes an incident after the registry's transition checks.
+    pub fn close_incident(
+        &mut self,
+        id: &str,
+        evidence: [u8; 32],
+    ) -> Result<(), RecoveryStorageError> {
+        self.commit(|r| r.close_incident(id, evidence))
+    }
+
+    /// Persistently rejects an incident after the registry's transition checks.
+    pub fn reject_incident(
+        &mut self,
+        id: &str,
+        evidence: [u8; 32],
+    ) -> Result<(), RecoveryStorageError> {
+        self.commit(|r| r.reject_incident(id, evidence))
     }
 }
 
