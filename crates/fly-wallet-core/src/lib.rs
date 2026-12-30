@@ -89,7 +89,7 @@ impl UnlockedWallet {
         getrandom::getrandom(&mut salt).map_err(|_| WalletError::RandomnessUnavailable)?;
         getrandom::getrandom(&mut nonce).map_err(|_| WalletError::RandomnessUnavailable)?;
         let key = derive_key(passphrase, &salt)?;
-        let cipher = XChaCha20Poly1305::new_from_slice(&key)
+        let cipher = XChaCha20Poly1305::new_from_slice(&key[..])
             .map_err(|_| WalletError::EncryptionFailed)?;
         let encrypted = cipher
             .encrypt(
@@ -134,7 +134,7 @@ impl EncryptedKeystore {
             return Err(WalletError::InvalidKeystore);
         }
         let key = derive_key(passphrase, &self.salt)?;
-        let cipher = XChaCha20Poly1305::new_from_slice(&key)
+        let cipher = XChaCha20Poly1305::new_from_slice(&key[..])
             .map_err(|_| WalletError::DecryptionFailed)?;
         let plaintext = Zeroizing::new(cipher
             .decrypt(
@@ -187,7 +187,7 @@ fn derive_key(passphrase: &str, salt: &[u8; SALT_BYTES]) -> Result<Zeroizing<[u8
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut key = Zeroizing::new([0u8; 32]);
     argon2
-        .hash_password_into(passphrase.as_bytes(), salt, &mut key)
+        .hash_password_into(passphrase.as_bytes(), salt, &mut key[..])
         .map_err(|_| WalletError::KeyDerivationFailed)?;
     Ok(key)
 }
