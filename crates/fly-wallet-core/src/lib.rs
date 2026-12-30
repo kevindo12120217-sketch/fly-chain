@@ -378,7 +378,7 @@ mod tests {
         let tx = Transaction {
             chain_id: "other-chain".into(),
             from: wallet.address(),
-            to: "fly1recipient".into(),
+            to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
             nonce: 0,
             amount: 10,
             fee: 1,
