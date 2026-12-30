@@ -6,6 +6,7 @@
 //! transactions, and independent security review remain integration/release gates.
 
 use argon2::{Algorithm, Argon2, Params, Version};
+use bincode::Options;
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     XChaCha20Poly1305, XNonce,
@@ -213,7 +214,7 @@ mod tests {
     fn wrong_passphrase_cannot_unlock() {
         let wallet = UnlockedWallet::generate().unwrap();
         let encrypted = wallet.encrypt(PASSWORD).unwrap();
-        assert_eq!(encrypted.unlock("incorrect-passphrase"), Err(WalletError::DecryptionFailed));
+        assert!(matches!(encrypted.unlock("incorrect-passphrase"), Err(WalletError::DecryptionFailed)));
     }
 
     #[test]
@@ -236,7 +237,7 @@ mod tests {
         let wallet = UnlockedWallet::generate().unwrap();
         let mut encrypted = wallet.encrypt(PASSWORD).unwrap();
         encrypted.ciphertext[0] ^= 1;
-        assert_eq!(encrypted.unlock(PASSWORD), Err(WalletError::DecryptionFailed));
+        assert!(matches!(encrypted.unlock(PASSWORD), Err(WalletError::DecryptionFailed)));
     }
 
     #[test]
