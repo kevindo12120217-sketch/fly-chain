@@ -1,0 +1,9 @@
+[package]
+name = "fly-merchant-payments"
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+description = "Deterministic merchant invoice and payment reconciliation rules for future Flysmartglobal integration"
+
+[lib]
+path = "src/lib.rs"
