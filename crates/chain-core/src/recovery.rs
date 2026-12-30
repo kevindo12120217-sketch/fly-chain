@@ -37,12 +37,26 @@ pub struct Incident {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecoveryEventKind {
-    IncidentOpened { asset_id: String, evidence_hash: [u8; 32] },
-    ContainmentRecorded { scope: String, evidence_hash: [u8; 32] },
-    VerificationRecorded { evidence_hash: [u8; 32] },
-    RecoveryApprovalRecorded { proposal_hash: [u8; 32] },
-    IncidentClosed { evidence_hash: [u8; 32] },
-    IncidentRejected { evidence_hash: [u8; 32] },
+    IncidentOpened {
+        asset_id: String,
+        evidence_hash: [u8; 32],
+    },
+    ContainmentRecorded {
+        scope: String,
+        evidence_hash: [u8; 32],
+    },
+    VerificationRecorded {
+        evidence_hash: [u8; 32],
+    },
+    RecoveryApprovalRecorded {
+        proposal_hash: [u8; 32],
+    },
+    IncidentClosed {
+        evidence_hash: [u8; 32],
+    },
+    IncidentRejected {
+        evidence_hash: [u8; 32],
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,8 +80,8 @@ impl RecoveryRegistry {
     }
 
     fn append(&mut self, incident_id: &str, kind: RecoveryEventKind) -> Result<(), RecoveryError> {
-        let sequence = u64::try_from(self.events.len())
-            .map_err(|_| RecoveryError::InvalidTransition)?;
+        let sequence =
+            u64::try_from(self.events.len()).map_err(|_| RecoveryError::InvalidTransition)?;
         self.events.push(RecoveryEvent {
             sequence,
             incident_id: incident_id.to_string(),
@@ -89,15 +103,22 @@ impl RecoveryRegistry {
         if self.incidents.contains_key(&incident_id) {
             return Err(RecoveryError::DuplicateIncident);
         }
-        self.incidents.insert(incident_id.clone(), Incident {
-            id: incident_id.clone(),
-            asset_id: asset_id.clone(),
-            opened_at_height: height,
-            status: IncidentStatus::Detected,
-        });
-        self.append(&incident_id, RecoveryEventKind::IncidentOpened {
-            asset_id, evidence_hash,
-        })
+        self.incidents.insert(
+            incident_id.clone(),
+            Incident {
+                id: incident_id.clone(),
+                asset_id: asset_id.clone(),
+                opened_at_height: height,
+                status: IncidentStatus::Detected,
+            },
+        );
+        self.append(
+            &incident_id,
+            RecoveryEventKind::IncidentOpened {
+                asset_id,
+                evidence_hash,
+            },
+        )
     }
 
     /// Records a proposed containment action; it does not actually pause/freeze assets.
@@ -110,13 +131,24 @@ impl RecoveryRegistry {
         if !Self::valid_id(&scope) {
             return Err(RecoveryError::InvalidIdentifier);
         }
-        let incident = self.incidents.get(incident_id).ok_or(RecoveryError::UnknownIncident)?;
+        let incident = self
+            .incidents
+            .get(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?;
         if incident.status != IncidentStatus::Detected {
             return Err(RecoveryError::InvalidTransition);
         }
-        self.append(incident_id, RecoveryEventKind::ContainmentRecorded { scope, evidence_hash })?;
-        self.incidents.get_mut(incident_id).ok_or(RecoveryError::UnknownIncident)?.status =
-            IncidentStatus::ContainmentRecorded;
+        self.append(
+            incident_id,
+            RecoveryEventKind::ContainmentRecorded {
+                scope,
+                evidence_hash,
+            },
+        )?;
+        self.incidents
+            .get_mut(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?
+            .status = IncidentStatus::ContainmentRecorded;
         Ok(())
     }
 
@@ -125,13 +157,21 @@ impl RecoveryRegistry {
         incident_id: &str,
         evidence_hash: [u8; 32],
     ) -> Result<(), RecoveryError> {
-        let incident = self.incidents.get(incident_id).ok_or(RecoveryError::UnknownIncident)?;
+        let incident = self
+            .incidents
+            .get(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?;
         if incident.status != IncidentStatus::ContainmentRecorded {
             return Err(RecoveryError::InvalidTransition);
         }
-        self.append(incident_id, RecoveryEventKind::VerificationRecorded { evidence_hash })?;
-        self.incidents.get_mut(incident_id).ok_or(RecoveryError::UnknownIncident)?.status =
-            IncidentStatus::Verified;
+        self.append(
+            incident_id,
+            RecoveryEventKind::VerificationRecorded { evidence_hash },
+        )?;
+        self.incidents
+            .get_mut(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?
+            .status = IncidentStatus::Verified;
         Ok(())
     }
 
@@ -141,13 +181,21 @@ impl RecoveryRegistry {
         incident_id: &str,
         proposal_hash: [u8; 32],
     ) -> Result<(), RecoveryError> {
-        let incident = self.incidents.get(incident_id).ok_or(RecoveryError::UnknownIncident)?;
+        let incident = self
+            .incidents
+            .get(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?;
         if incident.status != IncidentStatus::Verified {
             return Err(RecoveryError::InvalidTransition);
         }
-        self.append(incident_id, RecoveryEventKind::RecoveryApprovalRecorded { proposal_hash })?;
-        self.incidents.get_mut(incident_id).ok_or(RecoveryError::UnknownIncident)?.status =
-            IncidentStatus::RecoveryApproved;
+        self.append(
+            incident_id,
+            RecoveryEventKind::RecoveryApprovalRecorded { proposal_hash },
+        )?;
+        self.incidents
+            .get_mut(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?
+            .status = IncidentStatus::RecoveryApproved;
         Ok(())
     }
 
@@ -156,13 +204,24 @@ impl RecoveryRegistry {
         incident_id: &str,
         evidence_hash: [u8; 32],
     ) -> Result<(), RecoveryError> {
-        let incident = self.incidents.get(incident_id).ok_or(RecoveryError::UnknownIncident)?;
-        if !matches!(incident.status, IncidentStatus::Verified | IncidentStatus::RecoveryApproved) {
+        let incident = self
+            .incidents
+            .get(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?;
+        if !matches!(
+            incident.status,
+            IncidentStatus::Verified | IncidentStatus::RecoveryApproved
+        ) {
             return Err(RecoveryError::InvalidTransition);
         }
-        self.append(incident_id, RecoveryEventKind::IncidentClosed { evidence_hash })?;
-        self.incidents.get_mut(incident_id).ok_or(RecoveryError::UnknownIncident)?.status =
-            IncidentStatus::Closed;
+        self.append(
+            incident_id,
+            RecoveryEventKind::IncidentClosed { evidence_hash },
+        )?;
+        self.incidents
+            .get_mut(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?
+            .status = IncidentStatus::Closed;
         Ok(())
     }
 
@@ -171,13 +230,24 @@ impl RecoveryRegistry {
         incident_id: &str,
         evidence_hash: [u8; 32],
     ) -> Result<(), RecoveryError> {
-        let incident = self.incidents.get(incident_id).ok_or(RecoveryError::UnknownIncident)?;
-        if matches!(incident.status, IncidentStatus::Closed | IncidentStatus::Rejected) {
+        let incident = self
+            .incidents
+            .get(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?;
+        if matches!(
+            incident.status,
+            IncidentStatus::Closed | IncidentStatus::Rejected
+        ) {
             return Err(RecoveryError::InvalidTransition);
         }
-        self.append(incident_id, RecoveryEventKind::IncidentRejected { evidence_hash })?;
-        self.incidents.get_mut(incident_id).ok_or(RecoveryError::UnknownIncident)?.status =
-            IncidentStatus::Rejected;
+        self.append(
+            incident_id,
+            RecoveryEventKind::IncidentRejected { evidence_hash },
+        )?;
+        self.incidents
+            .get_mut(incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?
+            .status = IncidentStatus::Rejected;
         Ok(())
     }
 
@@ -194,16 +264,25 @@ impl RecoveryRegistry {
 mod tests {
     use super::*;
 
-    fn hash(byte: u8) -> [u8; 32] { [byte; 32] }
+    fn hash(byte: u8) -> [u8; 32] {
+        [byte; 32]
+    }
 
     #[test]
     fn records_ordered_incident_lifecycle_without_moving_assets() {
         let mut registry = RecoveryRegistry::default();
-        registry.open_incident("inc-1".into(), "FLY".into(), 42, hash(1)).unwrap();
-        registry.record_containment("inc-1", "asset:FLY".into(), hash(2)).unwrap();
+        registry
+            .open_incident("inc-1".into(), "FLY".into(), 42, hash(1))
+            .unwrap();
+        registry
+            .record_containment("inc-1", "asset:FLY".into(), hash(2))
+            .unwrap();
         registry.record_verification("inc-1", hash(3)).unwrap();
         registry.record_recovery_approval("inc-1", hash(4)).unwrap();
-        assert_eq!(registry.incident("inc-1").unwrap().status, IncidentStatus::RecoveryApproved);
+        assert_eq!(
+            registry.incident("inc-1").unwrap().status,
+            IncidentStatus::RecoveryApproved
+        );
         assert_eq!(registry.events().len(), 4);
         for (i, event) in registry.events().iter().enumerate() {
             assert_eq!(event.sequence, i as u64);
@@ -214,7 +293,9 @@ mod tests {
     #[test]
     fn duplicate_incident_and_replay_transitions_are_rejected() {
         let mut registry = RecoveryRegistry::default();
-        registry.open_incident("inc-1".into(), "FLY".into(), 1, hash(1)).unwrap();
+        registry
+            .open_incident("inc-1".into(), "FLY".into(), 1, hash(1))
+            .unwrap();
         assert_eq!(
             registry.open_incident("inc-1".into(), "FLY".into(), 1, hash(1)),
             Err(RecoveryError::DuplicateIncident)
@@ -223,7 +304,9 @@ mod tests {
             registry.record_verification("inc-1", hash(2)),
             Err(RecoveryError::InvalidTransition)
         );
-        registry.record_containment("inc-1", "asset:FLY".into(), hash(2)).unwrap();
+        registry
+            .record_containment("inc-1", "asset:FLY".into(), hash(2))
+            .unwrap();
         registry.record_verification("inc-1", hash(3)).unwrap();
         assert_eq!(
             registry.record_verification("inc-1", hash(3)),
@@ -248,9 +331,14 @@ mod tests {
     #[test]
     fn rejected_incident_cannot_be_reopened_or_advanced() {
         let mut registry = RecoveryRegistry::default();
-        registry.open_incident("inc-2".into(), "TOKEN".into(), 9, hash(1)).unwrap();
+        registry
+            .open_incident("inc-2".into(), "TOKEN".into(), 9, hash(1))
+            .unwrap();
         registry.reject_incident("inc-2", hash(2)).unwrap();
-        assert_eq!(registry.incident("inc-2").unwrap().status, IncidentStatus::Rejected);
+        assert_eq!(
+            registry.incident("inc-2").unwrap().status,
+            IncidentStatus::Rejected
+        );
         assert_eq!(
             registry.record_containment("inc-2", "asset:TOKEN".into(), hash(3)),
             Err(RecoveryError::InvalidTransition)

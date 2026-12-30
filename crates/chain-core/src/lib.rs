@@ -9,8 +9,8 @@ pub mod block;
 pub mod consensus;
 pub mod mempool;
 pub mod p2p;
-pub mod recovery;
 pub mod peer_manager;
+pub mod recovery;
 pub mod stablecoin;
 pub mod storage;
 pub mod sync;
@@ -23,8 +23,10 @@ pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
 pub use mempool::{Mempool, MempoolError};
 pub use p2p::{P2pError, PeerMessage};
-pub use recovery::{Incident, IncidentStatus, RecoveryError, RecoveryEvent, RecoveryEventKind, RecoveryRegistry};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
+pub use recovery::{
+    Incident, IncidentStatus, RecoveryError, RecoveryEvent, RecoveryEventKind, RecoveryRegistry,
+};
 pub use storage::{PersistentChain, StorageError};
 pub use sync::{sync_once, SyncError};
 pub use tcp_transport::{
