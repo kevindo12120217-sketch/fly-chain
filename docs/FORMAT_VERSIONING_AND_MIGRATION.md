@@ -5,7 +5,7 @@
 The current development branch uses the following versioned encodings:
 
 - P2P frames: protocol version 2, magic `FLYP`, 10-byte header, postcard payload, maximum payload 2 MiB.
-- Chain snapshots: snapshot format version 2, postcard payload, bounded store size.
+- Chain snapshots: snapshot format version 3, `FLYSTORE3` magic, postcard payload, maximum store size 64 MiB. Version 2 (`FLYSTORE2`) snapshots are rejected; no automatic v2-to-v3 migration is implemented.
 - FLY Wallet encrypted keystore: keystore version 2, postcard envelope, Argon2id-derived key and XChaCha20-Poly1305 authenticated encryption.
 
 These are prototype formats. They are not yet a stable public compatibility promise.
@@ -28,7 +28,7 @@ A production-quality migration must be implemented and tested before format stab
 6. Reject unknown versions and malformed data without modifying the source file.
 7. Test interrupted migration, disk-full errors, wrong passphrases, corrupted input, duplicate migration, and rollback/restore behavior.
 
-No automatic legacy bincode migration is currently implemented. This document records the limitation and required release gate; it does not claim migration support.
+No automatic legacy bincode migration or chain-snapshot v2-to-v3 migration is currently implemented. Version 2 chain snapshots are rejected without modifying the source file. This document records the limitation and required release gate; it does not claim migration support.
 
 ## Compatibility policy
 
