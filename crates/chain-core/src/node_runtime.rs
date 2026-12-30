@@ -215,12 +215,18 @@ pub fn sync_once_from_tls_peer(
     )
     .map_err(NodeRuntimeError::Tls)?;
 
-    let mut guard = store.lock().map_err(|_| NodeRuntimeError::StorePoisoned)?;
+    if limit == 0 || limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16 {
+        return Err(NodeRuntimeError::Sync("invalid block batch limit".into()));
+    }
+    let (local_height, local_tip) = {
+        let guard = store.lock().map_err(|_| NodeRuntimeError::StorePoisoned)?;
+        (guard.height(), guard.tip_hash())
+    };
     let local_hello = PeerMessage::Hello {
         protocol_version: crate::p2p::P2P_PROTOCOL_VERSION,
         chain_id: chain_id.to_owned(),
-        best_height: guard.height(),
-        tip_hash: guard.tip_hash(),
+        best_height: local_height,
+        tip_hash: local_tip,
     };
     let remote = exchange_tls_hello(&mut stream, &local_hello, chain_id)
         .map_err(NodeRuntimeError::Protocol)?;
@@ -228,9 +234,125 @@ pub fn sync_once_from_tls_peer(
         PeerMessage::Hello { best_height, .. } => best_height,
         _ => return Err(NodeRuntimeError::Protocol("expected peer Hello".into())),
     };
-    if remote_height <= guard.height() {
+    if remote_height <= local_height {
         return Ok(0);
     }
-    crate::sync::sync_once(&mut stream, &mut guard, validators, limit)
-        .map_err(|error| NodeRuntimeError::Sync(format!("{error:?}")))
+
+    let from_height = local_height
+        .checked_add(1)
+        .ok_or_else(|| NodeRuntimeError::Sync("chain height overflow".into()))?;
+    crate::tcp_transport::write_message_io(
+        &mut stream,
+        &PeerMessage::GetBlocks { from_height, limit },
+    )
+    .map_err(|error| NodeRuntimeError::Io(format!("sync request failed: {error:?}")))?;
+    let response = crate::tcp_transport::read_message_io(&mut stream)
+        .map_err(|error| NodeRuntimeError::Io(format!("sync response failed: {error:?}")))?;
+    let blocks = match response {
+        PeerMessage::Blocks(blocks) => blocks,
+        _ => return Err(NodeRuntimeError::Sync("peer returned unexpected response".into())),
+    };
+    if blocks.len() > limit as usize {
+        return Err(NodeRuntimeError::Sync("peer exceeded requested block limit".into()));
+    }
+    for (index, block) in blocks.iter().enumerate() {
+        let expected = from_height
+            .checked_add(index as u64)
+            .ok_or_else(|| NodeRuntimeError::Sync("block height overflow".into()))?;
+        if block.signed_block.block.header.height != expected {
+            return Err(NodeRuntimeError::Sync("peer returned non-contiguous blocks".into()));
+        }
+    }
+    let count = blocks.len();
+    if count == 0 {
+        return Ok(0);
+    }
+    let mut guard = store.lock().map_err(|_| NodeRuntimeError::StorePoisoned)?;
+    if guard.height() != local_height || guard.tip_hash() != local_tip {
+        return Err(NodeRuntimeError::Sync(
+            "local chain changed during synchronization; retry required".into(),
+        ));
+    }
+    guard
+        .append_certified_blocks(blocks, validators)
+        .map_err(|error| NodeRuntimeError::Sync(format!("{error:?}")))?;
+    Ok(count)
+}
+
+
+/// Configuration for a trusted outbound synchronization seed.
+#[derive(Clone)]
+pub struct BackgroundSyncConfig {
+    pub address: String,
+    pub server_name: String,
+    pub expected_peer_leaf_sha256: [u8; 32],
+    pub tls_config: Arc<ClientConfig>,
+    pub chain_id: String,
+    pub store: SharedStore,
+    pub validators: ValidatorSet,
+    pub batch_limit: u16,
+    pub retry_interval: Duration,
+}
+
+/// Starts a reconnecting sync worker. The worker fails closed on invalid TLS,
+/// chain ID, malformed batches, or invalid block certificates, then retries
+/// after the configured interval. It never treats a peer height as proof.
+pub fn spawn_background_sync(config: BackgroundSyncConfig) -> Result<thread::JoinHandle<()>, NodeRuntimeError> {
+    if config.address.is_empty()
+        || config.chain_id.is_empty()
+        || config.batch_limit == 0
+        || config.batch_limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16
+        || config.retry_interval.is_zero()
+    {
+        return Err(NodeRuntimeError::Sync("invalid background sync configuration".into()));
+    }
+    thread::Builder::new()
+        .name("fly-background-sync".into())
+        .spawn(move || loop {
+            let mut made_progress = false;
+            if let Ok(socket) = connect_with_timeout(&config.address, Duration::from_secs(5)) {
+                if let Ok(name) = crate::server_name(&config.server_name) {
+                    if let Ok(count) = sync_once_from_tls_peer(
+                        socket,
+                        Arc::clone(&config.tls_config),
+                        name,
+                        config.expected_peer_leaf_sha256,
+                        &config.chain_id,
+                        Arc::clone(&config.store),
+                        &config.validators,
+                        config.batch_limit,
+                    ) {
+                        made_progress = count > 0;
+                        if made_progress {
+                            continue;
+                        }
+                    }
+                }
+            }
+            if !made_progress {
+                thread::sleep(config.retry_interval);
+            }
+        })
+        .map_err(|error| NodeRuntimeError::Io(error.to_string()))
+}
+
+fn connect_with_timeout(address: &str, timeout: Duration) -> Result<TcpStream, NodeRuntimeError> {
+    use std::net::ToSocketAddrs;
+    let addresses = address
+        .to_socket_addrs()
+        .map_err(NodeRuntimeError::from)?
+        .collect::<Vec<_>>();
+    if addresses.is_empty() {
+        return Err(NodeRuntimeError::Sync("peer address resolved to no endpoints".into()));
+    }
+    let mut last_error = None;
+    for address in addresses {
+        match TcpStream::connect_timeout(&address, timeout) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(NodeRuntimeError::Io(
+        last_error.map(|error| error.to_string()).unwrap_or_else(|| "peer connection failed".into()),
+    ))
 }
