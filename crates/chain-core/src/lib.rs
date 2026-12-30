@@ -180,7 +180,6 @@ impl LedgerState {
 
         Sha256::digest(&bytes).into()
     }
-
 }
 
 #[cfg(test)]
@@ -211,12 +210,36 @@ mod tests {
     #[test]
     fn ledger_state_root_is_deterministic_and_order_independent() {
         let mut first = LedgerState::new("fly-test-1");
-        first.accounts.insert("bob".into(), AccountState { balance: 20, nonce: 3 });
-        first.accounts.insert("alice".into(), AccountState { balance: 10, nonce: 2 });
+        first.accounts.insert(
+            "bob".into(),
+            AccountState {
+                balance: 20,
+                nonce: 3,
+            },
+        );
+        first.accounts.insert(
+            "alice".into(),
+            AccountState {
+                balance: 10,
+                nonce: 2,
+            },
+        );
 
         let mut second = LedgerState::new("fly-test-1");
-        second.accounts.insert("alice".into(), AccountState { balance: 10, nonce: 2 });
-        second.accounts.insert("bob".into(), AccountState { balance: 20, nonce: 3 });
+        second.accounts.insert(
+            "alice".into(),
+            AccountState {
+                balance: 10,
+                nonce: 2,
+            },
+        );
+        second.accounts.insert(
+            "bob".into(),
+            AccountState {
+                balance: 20,
+                nonce: 3,
+            },
+        );
 
         assert_eq!(first.state_root(), second.state_root());
         assert_eq!(first.state_root(), first.state_root());
