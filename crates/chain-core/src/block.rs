@@ -6,7 +6,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::{BlockHeight, LedgerState, Transaction, TransactionError};
+use crate::{AuthenticationError, BlockHeight, LedgerState, SignedBlock, Transaction, TransactionError};
 
 pub type BlockHash = [u8; 32];
 
@@ -94,6 +94,7 @@ pub enum BlockError {
     InvalidParentHash,
     TimestampRegression,
     InvalidTransaction(TransactionError),
+    InvalidAuthentication(AuthenticationError),
 }
 
 #[derive(Clone, Debug)]
@@ -128,6 +129,15 @@ impl Chain {
 
     pub fn blocks(&self) -> &[Block] {
         &self.blocks
+    }
+
+    /// Authenticates every transaction before applying the block.
+    /// This still does not authenticate the block producer or provide consensus.
+    pub fn append_signed_block(&mut self, signed_block: SignedBlock) -> Result<BlockHash, BlockError> {
+        signed_block
+            .verify(&self.state.chain_id)
+            .map_err(BlockError::InvalidAuthentication)?;
+        self.append_block(signed_block.block)
     }
 
     /// Validates and applies a block atomically. No state is committed if any
