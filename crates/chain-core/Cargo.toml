@@ -7,3 +7,6 @@ description = "Early core scaffold for the FLY CHAIN research prototype"
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+sha2 = "0.10"
