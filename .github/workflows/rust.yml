@@ -15,5 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Check formatting
+        run: cargo fmt --all -- --check
       - name: Run workspace tests
         run: cargo test --workspace --all-targets
+      - name: Install RustSec audit tool
+        run: cargo install cargo-audit --locked
+      - name: Audit dependency vulnerabilities
+        run: cargo audit
