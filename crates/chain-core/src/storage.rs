@@ -361,6 +361,21 @@ mod tests {
     }
 
     #[test]
+    fn oversized_store_is_rejected_before_decoding() {
+        let path = temp_path("oversized");
+        let (genesis, _, set, _) = setup();
+        let file = File::create(&path).unwrap();
+        file.set_len(MAX_STORE_BYTES + 1).unwrap();
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &set),
+            Err(StorageError::StoreTooLarge)
+        ));
+        let metadata = fs::metadata(&path).unwrap();
+        assert_eq!(metadata.len(), MAX_STORE_BYTES + 1);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn a_different_genesis_is_rejected() {
         let path = temp_path("genesis");
         let (genesis, _, set, _) = setup();
