@@ -69,7 +69,7 @@ pub struct ValidatorSafetyStore {
 
 impl ValidatorSafetyStore {
     /// Open or initialize the durable safety journal for one validator key.
-    pub fn open(
+    pub(crate) fn open(
         path: impl AsRef<Path>,
         chain_id: impl Into<String>,
         signing_key: &SigningKey,
@@ -144,7 +144,7 @@ impl ValidatorSafetyStore {
     /// Sign and durably record one vote. A conflicting vote for the same
     /// height/round/step is rejected, including after process restart.
     /// Repeating the exact same vote returns its existing signature.
-    pub fn sign_vote(
+    pub(crate) fn sign_vote(
         &mut self,
         height: u64,
         round: u32,
