@@ -304,6 +304,7 @@ mod tests {
     fn reserve_reduction_below_supply_is_rejected_atomically() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
+        enable_test_issuance(&mut s);
         s.mint("issuer", "alice", 1_000_000).unwrap();
         assert_eq!(
             s.reconcile_reserves("guardian", reserve(2, 99)),
