@@ -368,23 +368,35 @@ impl Drop for BackgroundSyncHandle {
     }
 }
 
-pub fn spawn_background_sync(
-    config: BackgroundSyncConfig,
-) -> Result<BackgroundSyncHandle, NodeRuntimeError> {
-    if config.addresses.is_empty()
-        || config
-            .addresses
-            .iter()
-            .any(|address| address.trim().is_empty())
-        || config.chain_id.is_empty()
-        || config.batch_limit == 0
-        || config.batch_limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16
-        || config.retry_interval.is_zero()
+fn validate_background_sync_settings(
+    addresses: &[String],
+    chain_id: &str,
+    batch_limit: u16,
+    retry_interval: Duration,
+) -> Result<(), NodeRuntimeError> {
+    if addresses.is_empty()
+        || addresses.iter().any(|address| address.trim().is_empty())
+        || chain_id.is_empty()
+        || batch_limit == 0
+        || batch_limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16
+        || retry_interval.is_zero()
     {
         return Err(NodeRuntimeError::Sync(
             "invalid background sync configuration".into(),
         ));
     }
+    Ok(())
+}
+
+pub fn spawn_background_sync(
+    config: BackgroundSyncConfig,
+) -> Result<BackgroundSyncHandle, NodeRuntimeError> {
+    validate_background_sync_settings(
+        &config.addresses,
+        &config.chain_id,
+        config.batch_limit,
+        config.retry_interval,
+    )?;
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let worker_stop = Arc::clone(&stop);
     let join = thread::Builder::new()
@@ -459,4 +471,73 @@ fn connect_with_timeout(address: &str, timeout: Duration) -> Result<TcpStream, N
             .map(|error| error.to_string())
             .unwrap_or_else(|| "peer connection failed".into()),
     ))
+}
+
+
+#[cfg(test)]
+mod background_sync_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_multiple_nonempty_seed_addresses() {
+        let addresses = vec!["127.0.0.1:7443".into(), "127.0.0.2:7443".into()];
+        assert!(validate_background_sync_settings(
+            &addresses,
+            "fly-test",
+            64,
+            Duration::from_secs(5),
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn rejects_empty_seed_list_and_empty_entries() {
+        assert!(validate_background_sync_settings(
+            &[],
+            "fly-test",
+            64,
+            Duration::from_secs(5),
+        )
+        .is_err());
+        assert!(validate_background_sync_settings(
+            &["127.0.0.1:7443".into(), " ".into()],
+            "fly-test",
+            64,
+            Duration::from_secs(5),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_sync_bounds() {
+        let addresses = vec!["127.0.0.1:7443".into()];
+        assert!(validate_background_sync_settings(
+            &addresses,
+            "",
+            64,
+            Duration::from_secs(5),
+        )
+        .is_err());
+        assert!(validate_background_sync_settings(
+            &addresses,
+            "fly-test",
+            0,
+            Duration::from_secs(5),
+        )
+        .is_err());
+        assert!(validate_background_sync_settings(
+            &addresses,
+            "fly-test",
+            crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16 + 1,
+            Duration::from_secs(5),
+        )
+        .is_err());
+        assert!(validate_background_sync_settings(
+            &addresses,
+            "fly-test",
+            64,
+            Duration::ZERO,
+        )
+        .is_err());
+    }
 }
