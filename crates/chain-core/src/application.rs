@@ -240,13 +240,6 @@ impl DeterministicApplication {
         let mut working = self.state.clone();
         let mut results = Vec::with_capacity(transactions.len());
         for raw in transactions {
-            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
-                results.push(TxExecutionResult {
-                    code: 1,
-                    log: "transaction too large".into(),
-                });
-                continue;
-            }
             let Some(next) = used.checked_add(raw.len()) else {
                 return Err(AppError::ProposalTooLarge);
             };
@@ -254,6 +247,13 @@ impl DeterministicApplication {
                 return Err(AppError::ProposalTooLarge);
             }
             used = next;
+            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+                results.push(TxExecutionResult {
+                    code: 1,
+                    log: "transaction too large".into(),
+                });
+                continue;
+            }
             let result = match postcard::from_bytes::<SignedTransaction>(raw) {
                 Err(_) => TxExecutionResult {
                     code: 1,
