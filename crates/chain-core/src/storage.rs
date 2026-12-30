@@ -115,6 +115,24 @@ impl PersistentChain {
         self.chain.tip_hash()
     }
 
+    /// Returns a bounded-by-store snapshot of certified blocks in chain order.
+    /// Callers must still verify certificates before trusting or applying them.
+    pub fn certified_blocks_from(&self, from_height: u64, limit: usize) -> Vec<CertifiedBlock> {
+        if limit == 0 || from_height == 0 {
+            return Vec::new();
+        }
+        let start = match usize::try_from(from_height - 1) {
+            Ok(index) => index,
+            Err(_) => return Vec::new(),
+        };
+        self.certified_blocks
+            .iter()
+            .skip(start)
+            .take(limit.min(crate::p2p::MAX_BLOCKS_PER_RESPONSE))
+            .cloned()
+            .collect()
+    }
+
     /// Applies a certified block to a clone, writes and syncs the new snapshot,
     /// then publishes it in memory. Failed validation or disk writes leave the
     /// currently visible in-memory chain unchanged.
