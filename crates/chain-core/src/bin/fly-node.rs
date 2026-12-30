@@ -15,7 +15,7 @@ use std::{
 
 use fly_chain_core::{
     mutual_tls_client_config, mutual_tls_server_config, open_shared_store,
-    run_tls_p2p_listener, server_name, spawn_background_sync, BackgroundSyncConfig, LedgerState,
+    run_tls_p2p_listener, spawn_background_sync, BackgroundSyncConfig, LedgerState,
     ValidatorSet,
 };
 
@@ -142,7 +142,6 @@ fn run() -> Result<(), String> {
                 .map_err(|error| format!("invalid outbound TLS client configuration: {error}"))?,
         );
         let peer_pin = parse_hex32(required(&values, "peer-pin")?, "peer certificate SHA-256 pin")?;
-        let name = server_name(peer_name).map_err(|error| format!("invalid peer server name: {error}"))?;
         Some(
             spawn_background_sync(BackgroundSyncConfig {
                 address: peer_address.clone(),
