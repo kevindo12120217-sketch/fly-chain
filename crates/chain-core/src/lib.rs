@@ -25,9 +25,9 @@ pub use mempool::{Mempool, MempoolError};
 pub use p2p::{P2pError, PeerMessage};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
 pub use recovery::{
-    Incident, IncidentStatus, RecoveryCouncil, RecoveryCouncilSignature, RecoveryError,
-    PersistentRecoveryRegistry, RecoveryStorageError, RecoveryEvent, RecoveryEventKind,
-    RecoveryProposal, RecoveryRegistry,
+    Incident, IncidentStatus, PersistentRecoveryRegistry, RecoveryCouncil,
+    RecoveryCouncilSignature, RecoveryError, RecoveryEvent, RecoveryEventKind, RecoveryProposal,
+    RecoveryRegistry, RecoveryStorageError,
 };
 pub use storage::{PersistentChain, StorageError};
 pub use sync::{sync_once, SyncError};
