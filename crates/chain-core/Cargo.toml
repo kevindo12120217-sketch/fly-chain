@@ -1,0 +1,9 @@
+[package]
+name = "fly-chain-core"
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+description = "Early core scaffold for the FLY CHAIN research prototype"
+
+[lib]
+path = "src/lib.rs"
