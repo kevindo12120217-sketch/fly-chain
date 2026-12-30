@@ -1,11 +1,13 @@
 //! Emergency asset recovery incident registry (safe prototype only).
 //!
-//! This module records incident workflow and audit events. It does NOT freeze
-//! balances, authenticate operators, verify threshold signatures, burn tokens,
-//! mint replacements, or persist events. Callers must not expose these methods
-//! as privileged APIs until authorization and consensus integration exist.
+//! This module records incident workflow and audit events and verifies 4-of-7
+//! Ed25519 proposal certificates. It does NOT freeze balances, burn tokens,
+//! mint replacements, persist events, or provide production key governance.
+//! Callers must not expose state-changing methods as privileged APIs until
+//! authorization, durable consensus storage, and governance integration exist.
 
-use std::collections::BTreeMap;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ID_LEN: usize = 128;
 
@@ -15,6 +17,7 @@ pub enum RecoveryError {
     DuplicateIncident,
     UnknownIncident,
     InvalidTransition,
+    ClaimAlreadyUsed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +75,7 @@ pub struct RecoveryEvent {
 pub struct RecoveryRegistry {
     incidents: BTreeMap<String, Incident>,
     events: Vec<RecoveryEvent>,
+    used_claim_nonces: BTreeSet<(String, u64)>,
 }
 
 impl RecoveryRegistry {
@@ -249,6 +253,40 @@ impl RecoveryRegistry {
             .ok_or(RecoveryError::UnknownIncident)?
             .status = IncidentStatus::Rejected;
         Ok(())
+    }
+
+    /// Verifies a 4-of-7 council certificate and atomically records a one-time
+    /// recovery claim. This authorizes a proposal record only; it does not mint
+    /// tokens or transfer balances.
+    pub fn approve_recovery_proposal(
+        &mut self,
+        council: &RecoveryCouncil,
+        proposal: &RecoveryProposal,
+        signatures: &[RecoveryCouncilSignature],
+        current_height: u64,
+        expected_policy_version: u32,
+    ) -> Result<[u8; 32], RecoveryError> {
+        let incident = self.incidents.get(&proposal.incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?;
+        if incident.status != IncidentStatus::Verified || incident.asset_id != proposal.asset_id {
+            return Err(RecoveryError::InvalidTransition);
+        }
+        let claim_key = (proposal.incident_id.clone(), proposal.claim_nonce);
+        if self.used_claim_nonces.contains(&claim_key) {
+            return Err(RecoveryError::ClaimAlreadyUsed);
+        }
+        council.verify(proposal, signatures, current_height, expected_policy_version)?;
+        let bytes = proposal.signing_bytes()?;
+        let proposal_hash: [u8; 32] = Sha256::digest(&bytes).into();
+        self.append(
+            &proposal.incident_id,
+            RecoveryEventKind::RecoveryApprovalRecorded { proposal_hash },
+        )?;
+        self.used_claim_nonces.insert(claim_key);
+        self.incidents.get_mut(&proposal.incident_id)
+            .ok_or(RecoveryError::UnknownIncident)?
+            .status = IncidentStatus::RecoveryApproved;
+        Ok(proposal_hash)
     }
 
     pub fn incident(&self, incident_id: &str) -> Option<&Incident> {
@@ -582,6 +620,89 @@ mod council_tests {
         wrong_chain.chain_id = "other-chain".into();
         assert_eq!(
             council.verify(&wrong_chain, &sigs, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
+    }
+
+
+    #[test]
+    fn registry_requires_verified_incident_and_consumes_claim_nonce_once() {
+        let keys = council_keys();
+        let council = RecoveryCouncil::new(
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        ).unwrap();
+        let p = proposal();
+        let sigs = approvals(&keys, &p, 4);
+        let mut registry = RecoveryRegistry::default();
+
+        assert_eq!(
+            registry.approve_recovery_proposal(&council, &p, &sigs, 50, 1),
+            Err(RecoveryError::UnknownIncident)
+        );
+        registry.open_incident("incident-9".into(), "FLY".into(), 10, [1; 32]).unwrap();
+        assert_eq!(
+            registry.approve_recovery_proposal(&council, &p, &sigs, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
+        registry.record_containment("incident-9", "asset:FLY".into(), [2; 32]).unwrap();
+        registry.record_verification("incident-9", [3; 32]).unwrap();
+
+        let expected_hash: [u8; 32] = Sha256::digest(p.signing_bytes().unwrap()).into();
+        assert_eq!(
+            registry.approve_recovery_proposal(&council, &p, &sigs, 50, 1),
+            Ok(expected_hash)
+        );
+        assert_eq!(
+            registry.incident("incident-9").unwrap().status,
+            IncidentStatus::RecoveryApproved
+        );
+        assert_eq!(
+            registry.approve_recovery_proposal(&council, &p, &sigs, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
+    }
+
+    #[test]
+    fn failed_signature_does_not_consume_claim_nonce() {
+        let keys = council_keys();
+        let council = RecoveryCouncil::new(
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        ).unwrap();
+        let p = proposal();
+        let mut registry = RecoveryRegistry::default();
+        registry.open_incident("incident-9".into(), "FLY".into(), 10, [1; 32]).unwrap();
+        registry.record_containment("incident-9", "asset:FLY".into(), [2; 32]).unwrap();
+        registry.record_verification("incident-9", [3; 32]).unwrap();
+
+        assert_eq!(
+            registry.approve_recovery_proposal(&council, &p, &approvals(&keys, &p, 3), 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
+        assert_eq!(registry.incident("incident-9").unwrap().status, IncidentStatus::Verified);
+        assert_eq!(
+            registry.approve_recovery_proposal(&council, &p, &approvals(&keys, &p, 4), 50, 1),
+            Ok(Sha256::digest(p.signing_bytes().unwrap()).into())
+        );
+    }
+
+    #[test]
+    fn proposal_for_wrong_asset_cannot_be_approved() {
+        let keys = council_keys();
+        let council = RecoveryCouncil::new(
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        ).unwrap();
+        let mut p = proposal();
+        p.asset_id = "OTHER".into();
+        let sigs = approvals(&keys, &p, 4);
+        let mut registry = RecoveryRegistry::default();
+        registry.open_incident("incident-9".into(), "FLY".into(), 10, [1; 32]).unwrap();
+        registry.record_containment("incident-9", "asset:FLY".into(), [2; 32]).unwrap();
+        registry.record_verification("incident-9", [3; 32]).unwrap();
+        assert_eq!(
+            registry.approve_recovery_proposal(&council, &p, &sigs, 50, 1),
             Err(RecoveryError::InvalidTransition)
         );
     }
