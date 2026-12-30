@@ -17,6 +17,7 @@ pub mod sync;
 pub mod tcp_transport;
 pub mod tls_transport;
 pub mod token;
+pub mod validator_safety;
 
 pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, SignedTransaction};
 pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
@@ -30,6 +31,7 @@ pub use recovery::{
     RecoveryRegistry, RecoveryStorageError,
 };
 pub use storage::{PersistentChain, StorageError};
+pub use validator_safety::{vote_signing_bytes, PersistedVote, ValidatorSafetyError, ValidatorSafetyStore, VoteStep};
 pub use sync::{sync_once, SyncError};
 pub use tcp_transport::{
     handshake as tcp_handshake, read_message as read_tcp_message,
