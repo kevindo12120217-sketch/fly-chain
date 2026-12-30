@@ -28,9 +28,6 @@ pub use recovery::{
     Incident, IncidentStatus, RecoveryCouncil, RecoveryCouncilSignature, RecoveryError,
     RecoveryEvent, RecoveryEventKind, RecoveryProposal, RecoveryRegistry,
 };
-pub use recovery::{
-    Incident, IncidentStatus, RecoveryError, RecoveryEvent, RecoveryEventKind, RecoveryRegistry,
-};
 pub use storage::{PersistentChain, StorageError};
 pub use sync::{sync_once, SyncError};
 pub use tcp_transport::{
