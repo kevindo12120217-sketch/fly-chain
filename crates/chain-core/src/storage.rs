@@ -325,6 +325,18 @@ mod tests {
         let _ = fs::remove_file(path);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn persisted_chain_snapshot_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp_path("private-mode");
+        let (genesis, _, set, _) = setup();
+        let _store = PersistentChain::open(&path, genesis, &set).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let _ = fs::remove_file(path);
+    }
+
     #[test]
     fn state_root_mismatch_is_rejected_without_changing_memory_or_disk() {
         let path = temp_path("state-root-mismatch");
@@ -424,7 +436,12 @@ mod tests {
             Err(StorageError::Io(_))
         ));
         assert_eq!(store.height(), 0);
-        assert!(!path.with_extension("flytmp").exists());
+        let prefix = format!("{}.flytmp-", path.file_stem().unwrap().to_string_lossy());
+        let leftovers = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix));
+        assert!(!leftovers);
 
         let _ = fs::remove_dir(&path);
     }
