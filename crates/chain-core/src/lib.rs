@@ -19,13 +19,13 @@ use std::collections::BTreeMap;
 pub type BlockHeight = u64;
 pub type Amount = u128;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AccountState { pub balance: Amount, pub nonce: u64 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Transaction { pub chain_id: String, pub from: String, pub to: String, pub nonce: u64, pub amount: Amount, pub fee: Amount }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LedgerState { pub chain_id: String, pub accounts: BTreeMap<String, AccountState>, pub fee_pool: Amount }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
