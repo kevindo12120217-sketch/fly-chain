@@ -1230,6 +1230,59 @@ mod persistent_tests {
     }
 
     #[test]
+    fn council_containment_survives_restart_and_cannot_be_replayed() {
+        let path = temp_path();
+        let keys: Vec<_> = (31u8..=37)
+            .map(|n| SigningKey::from_bytes(&[n; 32]))
+            .collect();
+        let council = RecoveryCouncil::new(
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        )
+        .unwrap();
+        let proposal = ContainmentProposal {
+            chain_id: "fly-test-1".into(),
+            incident_id: "persist-containment".into(),
+            asset_id: "FLY".into(),
+            scope: "freeze:FLY".into(),
+            action_nonce: 91,
+            expiry_height: 100,
+            policy_version: 1,
+        };
+        let bytes = proposal.signing_bytes().unwrap();
+        let signatures: Vec<_> = keys
+            .iter()
+            .take(4)
+            .map(|k| RecoveryCouncilSignature {
+                signer_address: crate::address_from_public_key(&k.verifying_key().to_bytes()),
+                signature: k.sign(&bytes).to_bytes(),
+            })
+            .collect();
+
+        {
+            let mut store = PersistentRecoveryRegistry::open(&path).unwrap();
+            store
+                .open_incident("persist-containment".into(), "FLY".into(), 7, [1; 32])
+                .unwrap();
+            store
+                .record_council_containment(&council, &proposal, &signatures, 20, 1)
+                .unwrap();
+        }
+
+        let mut reopened = PersistentRecoveryRegistry::open(&path).unwrap();
+        assert_eq!(
+            reopened.registry().incident("persist-containment").unwrap().status,
+            IncidentStatus::ContainmentRecorded
+        );
+        assert_eq!(reopened.registry().events().len(), 2);
+        assert!(matches!(
+            reopened.record_council_containment(&council, &proposal, &signatures, 20, 1),
+            Err(RecoveryStorageError::Recovery(RecoveryError::InvalidTransition))
+        ));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn close_and_reject_transitions_survive_restart() {
         let path = temp_path();
         {
