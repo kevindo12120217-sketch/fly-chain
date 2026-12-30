@@ -124,3 +124,9 @@ The core now has a one-batch TCP sync primitive in `crates/chain-core/src/sync.r
 Persistent storage now supports atomic batch append: the entire batch is validated against a cloned chain, one new snapshot is persisted, and only then is the in-memory chain advanced. If any block fails validation or persistence, the batch is not published as partially committed.
 
 **Limitations:** this is a caller-driven one-batch primitive, not a continuously running sync service. It assumes the TCP peer has already completed the current prototype handshake. The TCP channel remains plaintext and unauthenticated; there is no peer identity authentication, encrypted transport, peer discovery, reconnect loop, fork-choice, state-sync protocol, or complete BFT consensus. The peer's advertised height and tip remain untrusted hints.
+
+## Mutual-TLS peer channel configuration
+
+The core now provides rustls mutual-TLS configuration helpers in `crates/chain-core/src/tls_transport.rs`. A client validates the server certificate chain against explicitly supplied trust roots and presents its own certificate. A server requires a client certificate validated against its configured trust roots. TLS provides channel encryption and certificate-based peer authentication when the caller actually wraps the TCP socket in a rustls TLS connection using these configurations.
+
+**Operational requirements:** certificates, private keys, and trust roots must be provisioned and rotated securely out of band. This repository does not create a CA, issue certificates, pin validator identities, or operate a production TLS listener. The older `tcp_transport` functions still operate on raw plaintext TCP and must not be exposed to untrusted networks. The sync primitive must be called over a TLS-protected stream by the node integration layer before public deployment.
