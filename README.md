@@ -30,6 +30,7 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/MULTICHAIN_CORE_AND_ADOPTION.md` — ten external network adapters and adoption context.\n- `docs/INVESTOR_AND_ECOSYSTEM_STRATEGY.md` — investor readiness, ecosystem adoption, funding stages, governance, tokenomics transparency, and measurable release gates.
 - `docs/SMART_CONTRACTS_AND_TOKEN_LIFECYCLE.md` — EVM-compatible smart-contract direction, native FLY vs user-created tokens, testnet/mainnet release gates, and privacy boundaries.
 - `docs/FLY_TRAVEL_PAYMENT_ARCHITECTURE.md` — traveler checkout, merchant settlement, refunds, and multi-chain FLY design.
+- `docs/FLYUSD_STABLECOIN_DESIGN.md` — proposed 1 USD target, reserve/redemption requirements, dedicated mint/burn controls, and release gates.
 - `docs/FLYSMARTGLOBAL_CHECKOUT_INTEGRATION.md` — future checkout API contract and payment verification requirements.
 - `crates/merchant-payments` — deterministic Rust invoice/payment state-machine prototype; no live chain verification or deployed API.
 
