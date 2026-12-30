@@ -13,6 +13,7 @@ use std::{
 };
 
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier};
+use fs2::FileExt as Fs2FileExt;
 use serde::{Deserialize, Serialize};
 
 use crate::address_from_public_key;
@@ -45,6 +46,8 @@ struct SafetySnapshot {
     chain_id: String,
     validator_address: String,
     votes: Vec<PersistedVote>,
+    // Holding this descriptor keeps the advisory exclusive lock for the store lifetime.
+    _lock_file: File,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +62,7 @@ pub enum ValidatorSafetyError {
     StaleVote,
     FileTooLarge,
     InvalidChainId,
+    AlreadyLocked,
     Encoding(String),
 }
 
@@ -78,6 +82,20 @@ impl ValidatorSafetyStore {
     ) -> Result<Self, ValidatorSafetyError> {
         let path = path.as_ref().to_path_buf();
         let chain_id = chain_id.into();
+        let lock_path = path.with_extension("safelock");
+        let lock_file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+        lock_file.try_lock_exclusive().map_err(|error| {
+            if error.kind() == std::io::ErrorKind::WouldBlock {
+                ValidatorSafetyError::AlreadyLocked
+            } else {
+                ValidatorSafetyError::Io(error.to_string())
+            }
+        })?;
         if chain_id.is_empty() || chain_id.len() > MAX_CHAIN_ID_BYTES {
             return Err(ValidatorSafetyError::InvalidChainId);
         }
@@ -133,6 +151,7 @@ impl ValidatorSafetyStore {
                 chain_id,
                 validator_address,
                 votes: snapshot.votes,
+                _lock_file: lock_file,
             })
         } else {
             let store = Self {
@@ -140,6 +159,7 @@ impl ValidatorSafetyStore {
                 chain_id,
                 validator_address,
                 votes: Vec::new(),
+                _lock_file: lock_file,
             };
             store.persist(&store.votes)?;
             Ok(store)
@@ -294,6 +314,23 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("fly-safety-{}-{stamp}.bin", std::process::id()))
+    }
+
+    #[test]
+    fn only_one_store_can_hold_a_journal_lock() {
+        let path = path();
+        let lock_path = path.with_extension("safelock");
+        let key = SigningKey::from_bytes(&[50; 32]);
+        let first = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "fly-test", &key),
+            Err(ValidatorSafetyError::AlreadyLocked)
+        ));
+        drop(first);
+        let second = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        drop(second);
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(lock_path);
     }
 
     #[test]
