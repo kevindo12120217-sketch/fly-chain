@@ -11,8 +11,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use bincode::Options;
-
 use crate::{BlockError, CertifiedBlock, Chain, LedgerState, ValidatorSet};
 
 const MAGIC: &[u8; 9] = b"FLYSTORE1";
@@ -78,10 +76,7 @@ impl PersistentChain {
             return Err(StorageError::InvalidMagic);
         }
 
-        let snapshot: PersistedSnapshot = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .with_limit(MAX_STORE_BYTES)
-            .deserialize(&bytes[MAGIC.len()..])
+        let snapshot: PersistedSnapshot = postcard::from_bytes(&bytes[MAGIC.len()..])
             .map_err(|error| StorageError::Encoding(error.to_string()))?;
 
         if snapshot.format_version != 1 {
@@ -176,10 +171,7 @@ impl PersistentChain {
             genesis_state: self.genesis_state.clone(),
             certified_blocks: certified_blocks.to_vec(),
         };
-        let payload = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .with_limit(MAX_STORE_BYTES)
-            .serialize(&snapshot)
+        let payload = postcard::to_allocvec(&snapshot)
             .map_err(|error| StorageError::Encoding(error.to_string()))?;
 
         if payload.len() as u64 + MAGIC.len() as u64 > MAX_STORE_BYTES {
