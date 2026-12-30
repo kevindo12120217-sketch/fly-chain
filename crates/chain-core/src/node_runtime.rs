@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use rustls::ServerConfig;
+use rustls::{pki_types::ServerName, ClientConfig, ServerConfig};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -27,6 +27,7 @@ use crate::{
 pub enum NodeRuntimeError {
     Io(String),
     Tls(String),
+    Sync(String),
     Protocol(String),
     StorePoisoned,
 }
@@ -190,4 +191,45 @@ pub fn configure_peer_socket(
     socket.set_read_timeout(Some(timeout))?;
     socket.set_write_timeout(Some(timeout))?;
     Ok(())
+}
+
+/// Connects to a configured validator over pinned mutual TLS and applies one
+/// verified block batch. The peer's advertised height/tip are hints only;
+/// every received block is certificate-checked by the persistent store.
+pub fn sync_once_from_tls_peer(
+    socket: TcpStream,
+    tls_config: Arc<ClientConfig>,
+    server_name: ServerName<'static>,
+    expected_peer_leaf_sha256: [u8; 32],
+    chain_id: &str,
+    store: SharedStore,
+    validators: &ValidatorSet,
+    limit: u16,
+) -> Result<usize, NodeRuntimeError> {
+    let mut stream = crate::tls_transport::connect_tls_for_validator(
+        socket,
+        tls_config,
+        server_name,
+        expected_peer_leaf_sha256,
+    )
+    .map_err(NodeRuntimeError::Tls)?;
+
+    let mut guard = store.lock().map_err(|_| NodeRuntimeError::StorePoisoned)?;
+    let local_hello = PeerMessage::Hello {
+        protocol_version: crate::p2p::P2P_PROTOCOL_VERSION,
+        chain_id: chain_id.to_owned(),
+        best_height: guard.height(),
+        tip_hash: guard.tip_hash(),
+    };
+    let remote = exchange_tls_hello(&mut stream, &local_hello, chain_id)
+        .map_err(NodeRuntimeError::Protocol)?;
+    let remote_height = match remote {
+        PeerMessage::Hello { best_height, .. } => best_height,
+        _ => return Err(NodeRuntimeError::Protocol("expected peer Hello".into())),
+    };
+    if remote_height <= guard.height() {
+        return Ok(0);
+    }
+    crate::sync::sync_once(&mut stream, &mut guard, validators, limit)
+        .map_err(|error| NodeRuntimeError::Sync(format!("{error:?}")))
 }
