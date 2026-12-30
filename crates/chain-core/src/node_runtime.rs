@@ -87,12 +87,13 @@ pub fn run_tls_p2p_listener(
                 let chain = chain_id.clone();
                 let pins = trusted_peer_leaf_sha256.clone();
                 let shared = Arc::clone(&store);
-                let spawn_result = thread::Builder::new()
-                    .name("fly-p2p-peer".into())
-                    .spawn(move || {
-                        let _guard = PeerConnectionGuard;
-                        let _ = serve_peer(socket, config, &chain, &pins, shared);
-                    });
+                let spawn_result =
+                    thread::Builder::new()
+                        .name("fly-p2p-peer".into())
+                        .spawn(move || {
+                            let _guard = PeerConnectionGuard;
+                            let _ = serve_peer(socket, config, &chain, &pins, shared);
+                        });
                 if let Err(error) = spawn_result {
                     ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
                     return Err(NodeRuntimeError::Io(error.to_string()));
@@ -158,8 +159,8 @@ fn serve_peer(
                 };
                 crate::tcp_transport::write_message_io(&mut stream, &PeerMessage::Blocks(blocks))
                     .map_err(|error| {
-                        NodeRuntimeError::Io(format!("block response failed: {error:?}"))
-                    })?;
+                    NodeRuntimeError::Io(format!("block response failed: {error:?}"))
+                })?;
             }
             // Do not accept remote state mutations or unauthenticated transaction
             // relays in this initial serving-only node runtime.
