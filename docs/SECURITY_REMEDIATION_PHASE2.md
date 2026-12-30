@@ -35,11 +35,13 @@ or independent financial/legal evidence. It is not a security certification.
 
 ### Validator double-sign and rollback
 
-The local `ValidatorSafetyStore` is a restart-persistent journal, not rollback
-protection. An attacker who restores an old disk image, clones a validator
-volume, or runs two processes against independent copies can bypass a
-file-only journal. Do not claim this is solved by a checksum, file lock, or
-atomic rename.
+The local `ValidatorSafetyStore` is a restart-persistent journal with an
+advisory exclusive file lock that prevents two cooperating processes from
+opening the same journal concurrently on filesystems that honor the lock.
+This is defense in depth only, not rollback protection. An attacker who removes
+or bypasses the lock file, restores an old disk image, clones a validator
+volume, or runs processes against independent copies can bypass a local
+journal. Do not claim this is solved by a checksum, file lock, or atomic rename.
 
 Production consensus signing must be delegated to the selected consensus
 engine's supported private-validator signer or a remote signer with:
