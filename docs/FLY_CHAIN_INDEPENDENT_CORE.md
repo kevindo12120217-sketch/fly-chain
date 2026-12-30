@@ -10,6 +10,43 @@ Bitcoin and Ethereum are security and architecture references. FLY is not an ERC
 
 Flysmartglobal is a future application ecosystem that may accept native FLY as payment after the chain and payment integration are independently tested. It is not the consensus operator and must not control users' spending keys.
 
+## Product quality goals — secure, private, fast, and low-cost
+
+FLY CHAIN aims to compete with leading Layer-1 networks on independently measured security, privacy, usability, performance, and predictable fees. "Top one" is an ambition, not a claim or guarantee. It must be earned through open specifications, reproducible benchmarks, independent audits, diverse operators, and years of safe operation.
+
+### Priority order
+
+1. **Security and correctness:** no shortcuts in consensus validation, cryptography, supply accounting, or key custody.
+2. **Privacy by default:** ordinary native FLY payments are shielded by protocol design. Public nodes and explorers must not expose customer balances, payment histories, sender-recipient links, or amounts.
+3. **Fast finality and low fees:** optimize transaction propagation, proof verification, execution, storage, and consensus; keep fees predictable and anti-spam protections intact.
+4. **Smart contracts and developer experience:** provide a contract platform without weakening or bypassing the shielded native-payment core.
+5. **Decentralization and resilience:** support independent node operators, client diversity where feasible, transparent upgrades, and recovery under faults.
+
+### Smart-contract privacy boundary
+
+Native FLY transfers remain shielded by default. General-purpose EVM-compatible contracts are transparent by default and may reveal calldata, storage, events, and token balances. Therefore, EVM compatibility must not be allowed to silently turn ordinary FLY payments into public account transactions.
+
+The contract execution architecture must be reviewed as a separate capability:
+- First, protect the shielded native-asset state machine and consensus invariants.
+- Then evaluate a deterministic smart-contract environment and its resource isolation.
+- Any transparent contract/token functionality must clearly disclose its public data model.
+- Confidential contracts may only be claimed after a reviewed design, formal security analysis, implementation, and independent audit. Do not invent private-contract cryptography.
+- Contract calls must not bypass shielded transfer rules, supply conservation, fee accounting, or validator verification.
+
+### Performance and fee measurement
+
+Performance goals must be measured on public testnet under realistic validator distribution and adversarial load. Publish p50/p95/p99 inclusion and finality latency, sustained throughput, failure rate, hardware requirements, and fee distribution. Fast block intervals alone do not prove fast finality.
+
+Fee rules must be deterministic and visible before signing. Maintain a small anti-spam floor, charge contract execution by bounded resource use, and test congestion behavior. Never promise zero fees, unlimited throughput, or a fixed fiat fee.
+
+### Evidence required for a "leading blockchain" claim
+
+- Independent protocol, consensus, cryptography, wallet, and contract audits with findings remediated.
+- Public test vectors, reproducible builds, open-source node software, and independent validators.
+- Published benchmark methodology and repeatable results.
+- Tested incident response, upgrades, recovery, and responsible vulnerability disclosure.
+- Clear privacy analysis including network metadata and third-party service limitations.
+
 ## What to learn from Bitcoin
 
 - Independent full-node validation: each full node checks consensus rules and state transitions itself.
