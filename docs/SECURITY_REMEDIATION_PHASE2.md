@@ -22,6 +22,15 @@ or independent financial/legal evidence. It is not a security certification.
   registry. Trusting a CA chain alone is not sufficient to identify a validator.
 - TLS handshakes are bounded by socket read/write timeouts.
 
+- The validator journal now rejects stale height/round/step signing requests
+  and rejects non-monotonic vote ordering when loading its journal. This blocks
+  stale signing within one intact local journal, but does not stop a restored
+  old disk image, cloned volume, or two independent signer instances.
+- Token-registry and FLYUSD prototype mutation methods are crate-private so
+  downstream crates cannot directly invoke caller-string authorization APIs.
+  They remain internal prototypes; production execution must derive authority
+  from verified transaction signatures and authenticated governance state.
+
 ## Still required before production
 
 ### Validator double-sign and rollback
