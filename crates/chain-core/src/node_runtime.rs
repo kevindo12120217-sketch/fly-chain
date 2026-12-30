@@ -372,7 +372,10 @@ pub fn spawn_background_sync(
     config: BackgroundSyncConfig,
 ) -> Result<BackgroundSyncHandle, NodeRuntimeError> {
     if config.addresses.is_empty()
-        || config.addresses.iter().any(|address| address.trim().is_empty())
+        || config
+            .addresses
+            .iter()
+            .any(|address| address.trim().is_empty())
         || config.chain_id.is_empty()
         || config.batch_limit == 0
         || config.batch_limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16
