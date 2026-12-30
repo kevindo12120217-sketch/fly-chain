@@ -138,7 +138,7 @@ impl EncryptedKeystore {
         let mut key = derive_key(passphrase, &self.salt)?;
         let cipher = XChaCha20Poly1305::new_from_slice(&key)
             .map_err(|_| WalletError::DecryptionFailed)?;
-        let plaintext = cipher
+        let mut plaintext = cipher
             .decrypt(
                 XNonce::from_slice(&self.nonce),
                 Payload { msg: &self.ciphertext, aad: KEYSTORE_AAD },
@@ -149,6 +149,7 @@ impl EncryptedKeystore {
             .as_slice()
             .try_into()
             .map_err(|_| WalletError::InvalidKeystore)?;
+        plaintext.zeroize();
         Ok(UnlockedWallet { seed })
     }
 
