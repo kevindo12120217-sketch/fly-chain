@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
 
-use crate::p2p::{PeerMessage, P2P_PROTOCOL_VERSION, MAX_FRAME_BYTES};
+use crate::p2p::{PeerMessage, MAX_FRAME_BYTES, P2P_PROTOCOL_VERSION};
 
 const HEADER_BYTES: usize = 10;
 const MAGIC: &[u8; 4] = b"FLYP";
@@ -18,14 +18,24 @@ pub enum TcpTransportError {
     HandshakeRejected,
 }
 
-pub fn write_message(stream: &mut TcpStream, message: &PeerMessage) -> Result<(), TcpTransportError> {
+pub fn write_message(
+    stream: &mut TcpStream,
+    message: &PeerMessage,
+) -> Result<(), TcpTransportError> {
     write_message_io(stream, message)
 }
 
 /// Write a bounded protocol frame to any stream, including a rustls TLS stream.
-pub fn write_message_io<W: Write>(stream: &mut W, message: &PeerMessage) -> Result<(), TcpTransportError> {
-    let frame = message.encode_frame().map_err(|_| TcpTransportError::InvalidFrame)?;
-    stream.write_all(&frame).map_err(|e| TcpTransportError::Io(e.to_string()))
+pub fn write_message_io<W: Write>(
+    stream: &mut W,
+    message: &PeerMessage,
+) -> Result<(), TcpTransportError> {
+    let frame = message
+        .encode_frame()
+        .map_err(|_| TcpTransportError::InvalidFrame)?;
+    stream
+        .write_all(&frame)
+        .map_err(|e| TcpTransportError::Io(e.to_string()))
 }
 
 pub fn read_message(stream: &mut TcpStream) -> Result<PeerMessage, TcpTransportError> {
@@ -35,7 +45,9 @@ pub fn read_message(stream: &mut TcpStream) -> Result<PeerMessage, TcpTransportE
 /// Read a bounded protocol frame from any stream, including a rustls TLS stream.
 pub fn read_message_io<R: Read>(stream: &mut R) -> Result<PeerMessage, TcpTransportError> {
     let mut header = [0u8; HEADER_BYTES];
-    stream.read_exact(&mut header).map_err(|e| TcpTransportError::Io(e.to_string()))?;
+    stream
+        .read_exact(&mut header)
+        .map_err(|e| TcpTransportError::Io(e.to_string()))?;
     if &header[..4] != MAGIC {
         return Err(TcpTransportError::InvalidFrame);
     }
@@ -50,7 +62,9 @@ pub fn read_message_io<R: Read>(stream: &mut R) -> Result<PeerMessage, TcpTransp
     let mut frame = Vec::with_capacity(HEADER_BYTES + len);
     frame.extend_from_slice(&header);
     frame.resize(HEADER_BYTES + len, 0);
-    stream.read_exact(&mut frame[HEADER_BYTES..]).map_err(|e| TcpTransportError::Io(e.to_string()))?;
+    stream
+        .read_exact(&mut frame[HEADER_BYTES..])
+        .map_err(|e| TcpTransportError::Io(e.to_string()))?;
     PeerMessage::decode_frame(&frame).map_err(|_| TcpTransportError::InvalidFrame)
 }
 
@@ -65,18 +79,28 @@ pub fn handshake(
     if chain_id.is_empty() || chain_id.len() > 64 {
         return Err(TcpTransportError::HandshakeRejected);
     }
-    stream.set_read_timeout(Some(timeout)).map_err(|e| TcpTransportError::Io(e.to_string()))?;
-    stream.set_write_timeout(Some(timeout)).map_err(|e| TcpTransportError::Io(e.to_string()))?;
-    write_message(stream, &PeerMessage::Hello {
-        protocol_version: P2P_PROTOCOL_VERSION,
-        chain_id: chain_id.to_owned(),
-        best_height: local_height,
-        tip_hash: local_tip,
-    })?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| TcpTransportError::Io(e.to_string()))?;
+    stream
+        .set_write_timeout(Some(timeout))
+        .map_err(|e| TcpTransportError::Io(e.to_string()))?;
+    write_message(
+        stream,
+        &PeerMessage::Hello {
+            protocol_version: P2P_PROTOCOL_VERSION,
+            chain_id: chain_id.to_owned(),
+            best_height: local_height,
+            tip_hash: local_tip,
+        },
+    )?;
     let remote = read_message(stream)?;
     match &remote {
-        PeerMessage::Hello { protocol_version, chain_id: remote_chain, .. }
-            if *protocol_version == P2P_PROTOCOL_VERSION && remote_chain == chain_id => Ok(remote),
+        PeerMessage::Hello {
+            protocol_version,
+            chain_id: remote_chain,
+            ..
+        } if *protocol_version == P2P_PROTOCOL_VERSION && remote_chain == chain_id => Ok(remote),
         _ => Err(TcpTransportError::HandshakeRejected),
     }
 }
@@ -96,7 +120,8 @@ mod tests {
             handshake(&mut stream, "fly-test", 2, [2; 32], Duration::from_secs(2))
         });
         let mut client = TcpStream::connect(addr).unwrap();
-        let remote = handshake(&mut client, "fly-test", 1, [1; 32], Duration::from_secs(2)).unwrap();
+        let remote =
+            handshake(&mut client, "fly-test", 1, [1; 32], Duration::from_secs(2)).unwrap();
         assert!(matches!(remote, PeerMessage::Hello { best_height: 2, .. }));
         assert!(server.join().unwrap().is_ok());
     }
@@ -114,6 +139,9 @@ mod tests {
             handshake(&mut client, "fly-test", 0, [0; 32], Duration::from_secs(2)),
             Err(TcpTransportError::HandshakeRejected)
         );
-        assert_eq!(server.join().unwrap(), Err(TcpTransportError::HandshakeRejected));
+        assert_eq!(
+            server.join().unwrap(),
+            Err(TcpTransportError::HandshakeRejected)
+        );
     }
 }

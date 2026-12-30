@@ -7,7 +7,10 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::{AuthenticationError, BlockHeight, CertifiedBlock, ConsensusError, LedgerState, SignedBlock, Transaction, TransactionError, ValidatorSet};
+use crate::{
+    AuthenticationError, BlockHeight, CertifiedBlock, ConsensusError, LedgerState, SignedBlock,
+    Transaction, TransactionError, ValidatorSet,
+};
 
 pub type BlockHash = [u8; 32];
 
@@ -114,7 +117,10 @@ impl Chain {
     /// genesis state. Production genesis allocation rules are not defined here.
     pub fn from_genesis_state(state: LedgerState) -> Self {
         let genesis = Block::genesis(state.chain_id.clone());
-        Self { state, blocks: vec![genesis] }
+        Self {
+            state,
+            blocks: vec![genesis],
+        }
     }
 
     pub fn state(&self) -> &LedgerState {
@@ -122,7 +128,10 @@ impl Chain {
     }
 
     pub fn height(&self) -> BlockHeight {
-        self.blocks.last().map(|block| block.header.height).unwrap_or(0)
+        self.blocks
+            .last()
+            .map(|block| block.header.height)
+            .unwrap_or(0)
     }
 
     pub fn tip_hash(&self) -> BlockHash {
@@ -135,7 +144,10 @@ impl Chain {
 
     /// Authenticates every transaction before applying the block.
     /// This still does not authenticate the block producer or provide consensus.
-    pub fn append_signed_block(&mut self, signed_block: SignedBlock) -> Result<BlockHash, BlockError> {
+    pub fn append_signed_block(
+        &mut self,
+        signed_block: SignedBlock,
+    ) -> Result<BlockHash, BlockError> {
         signed_block
             .verify(&self.state.chain_id)
             .map_err(BlockError::InvalidAuthentication)?;
@@ -163,7 +175,13 @@ impl Chain {
         if block.header.chain_id != self.state.chain_id {
             return Err(BlockError::WrongChain);
         }
-        if block.header.height != tip.header.height.checked_add(1).ok_or(BlockError::InvalidHeight)? {
+        if block.header.height
+            != tip
+                .header
+                .height
+                .checked_add(1)
+                .ok_or(BlockError::InvalidHeight)?
+        {
             return Err(BlockError::InvalidHeight);
         }
         if block.header.parent_hash != tip.hash() {
@@ -175,7 +193,9 @@ impl Chain {
 
         let mut next_state = self.state.clone();
         for tx in &block.transactions {
-            next_state.apply_transaction(tx).map_err(BlockError::InvalidTransaction)?;
+            next_state
+                .apply_transaction(tx)
+                .map_err(BlockError::InvalidTransaction)?;
         }
 
         let hash = block.hash();
@@ -194,7 +214,10 @@ mod tests {
         let mut state = LedgerState::new("fly-test-1");
         state.accounts.insert(
             "alice".into(),
-            AccountState { balance: 100, nonce: 0 },
+            AccountState {
+                balance: 100,
+                nonce: 0,
+            },
         );
         Chain::from_genesis_state(state)
     }
@@ -271,7 +294,10 @@ mod tests {
         let mut chain = funded_chain();
         let mut block = next_block(&chain, vec![payment(0)]);
         block.header.parent_hash = [7; 32];
-        assert_eq!(chain.append_block(block), Err(BlockError::InvalidParentHash));
+        assert_eq!(
+            chain.append_block(block),
+            Err(BlockError::InvalidParentHash)
+        );
         assert_eq!(chain.height(), 0);
     }
 
@@ -293,14 +319,20 @@ mod tests {
 
     #[test]
     fn authenticated_block_requires_valid_sender_signature() {
-        use ed25519_dalek::{Signer, SigningKey};
         use crate::{address_from_public_key, SignedTransaction};
+        use ed25519_dalek::{Signer, SigningKey};
 
         let key = SigningKey::from_bytes(&[9u8; 32]);
         let public_key = key.verifying_key().to_bytes();
         let sender = address_from_public_key(&public_key);
         let mut state = LedgerState::new("fly-test-1");
-        state.accounts.insert(sender.clone(), AccountState { balance: 50, nonce: 0 });
+        state.accounts.insert(
+            sender.clone(),
+            AccountState {
+                balance: 50,
+                nonce: 0,
+            },
+        );
         let mut chain = Chain::from_genesis_state(state);
         let tx = Transaction {
             chain_id: "fly-test-1".into(),
@@ -311,9 +343,16 @@ mod tests {
             fee: 1,
         };
         let signature = key.sign(&crate::auth::signing_bytes(&tx)).to_bytes();
-        let signed_tx = SignedTransaction { transaction: tx.clone(), public_key, signature };
+        let signed_tx = SignedTransaction {
+            transaction: tx.clone(),
+            public_key,
+            signature,
+        };
         let block = Block::new("fly-test-1", 1, chain.tip_hash(), 1_000, vec![tx]);
-        let signed_block = SignedBlock { block, signed_transactions: vec![signed_tx] };
+        let signed_block = SignedBlock {
+            block,
+            signed_transactions: vec![signed_tx],
+        };
 
         assert!(chain.append_signed_block(signed_block).is_ok());
         assert_eq!(chain.height(), 1);
@@ -321,14 +360,20 @@ mod tests {
 
     #[test]
     fn tampered_authenticated_block_is_rejected_atomically() {
-        use ed25519_dalek::{Signer, SigningKey};
         use crate::{address_from_public_key, SignedTransaction};
+        use ed25519_dalek::{Signer, SigningKey};
 
         let key = SigningKey::from_bytes(&[11u8; 32]);
         let public_key = key.verifying_key().to_bytes();
         let sender = address_from_public_key(&public_key);
         let mut state = LedgerState::new("fly-test-1");
-        state.accounts.insert(sender.clone(), AccountState { balance: 50, nonce: 0 });
+        state.accounts.insert(
+            sender.clone(),
+            AccountState {
+                balance: 50,
+                nonce: 0,
+            },
+        );
         let mut chain = Chain::from_genesis_state(state);
         let tx = Transaction {
             chain_id: "fly-test-1".into(),
@@ -339,14 +384,24 @@ mod tests {
             fee: 1,
         };
         let signature = key.sign(&crate::auth::signing_bytes(&tx)).to_bytes();
-        let signed_tx = SignedTransaction { transaction: tx.clone(), public_key, signature };
+        let signed_tx = SignedTransaction {
+            transaction: tx.clone(),
+            public_key,
+            signature,
+        };
         let mut altered_tx = tx;
         altered_tx.amount = 12;
         let block = Block::new("fly-test-1", 1, chain.tip_hash(), 1_000, vec![altered_tx]);
-        let signed_block = SignedBlock { block, signed_transactions: vec![signed_tx] };
+        let signed_block = SignedBlock {
+            block,
+            signed_transactions: vec![signed_tx],
+        };
         let before = chain.state().clone();
 
-        assert!(matches!(chain.append_signed_block(signed_block), Err(BlockError::InvalidAuthentication(_))));
+        assert!(matches!(
+            chain.append_signed_block(signed_block),
+            Err(BlockError::InvalidAuthentication(_))
+        ));
         assert_eq!(*chain.state(), before);
         assert_eq!(chain.height(), 0);
     }
@@ -356,13 +411,10 @@ mod tests {
         let mut chain = funded_chain();
         let first = next_block(&chain, vec![payment(0)]);
         chain.append_block(first).unwrap();
-        let second = Block::new(
-            "fly-test-1",
-            2,
-            chain.tip_hash(),
-            999,
-            vec![payment(1)],
+        let second = Block::new("fly-test-1", 2, chain.tip_hash(), 999, vec![payment(1)]);
+        assert_eq!(
+            chain.append_block(second),
+            Err(BlockError::TimestampRegression)
         );
-        assert_eq!(chain.append_block(second), Err(BlockError::TimestampRegression));
     }
 }

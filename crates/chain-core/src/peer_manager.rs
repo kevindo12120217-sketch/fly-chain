@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::p2p::{PeerMessage, P2P_PROTOCOL_VERSION, MAX_CHAIN_ID_BYTES};
+use crate::p2p::{PeerMessage, MAX_CHAIN_ID_BYTES, P2P_PROTOCOL_VERSION};
 
 pub const DEFAULT_MAX_PEERS: usize = 64;
 pub const MAX_PEER_ID_BYTES: usize = 128;
@@ -41,7 +41,11 @@ impl PeerManager {
         if chain_id.is_empty() || chain_id.len() > MAX_CHAIN_ID_BYTES || max_peers == 0 {
             return Err(PeerManagerError::InvalidPeerId);
         }
-        Ok(Self { chain_id, max_peers, peers: BTreeMap::new() })
+        Ok(Self {
+            chain_id,
+            max_peers,
+            peers: BTreeMap::new(),
+        })
     }
 
     pub fn with_default_capacity(chain_id: impl Into<String>) -> Result<Self, PeerManagerError> {
@@ -59,8 +63,12 @@ impl PeerManager {
             return Err(PeerManagerError::InvalidPeerId);
         }
         let (version, chain_id, height, tip_hash) = match hello {
-            PeerMessage::Hello { protocol_version, chain_id, best_height, tip_hash } =>
-                (*protocol_version, chain_id, *best_height, *tip_hash),
+            PeerMessage::Hello {
+                protocol_version,
+                chain_id,
+                best_height,
+                tip_hash,
+            } => (*protocol_version, chain_id, *best_height, *tip_hash),
             _ => return Err(PeerManagerError::UnsupportedVersion),
         };
         if version != P2P_PROTOCOL_VERSION {
@@ -72,10 +80,16 @@ impl PeerManager {
         if !self.peers.contains_key(&peer_id) && self.peers.len() >= self.max_peers {
             return Err(PeerManagerError::CapacityReached);
         }
-        self.peers.insert(peer_id.clone(), PeerRecord {
-            peer_id, chain_id: chain_id.clone(), protocol_version: version,
-            best_height: height, tip_hash,
-        });
+        self.peers.insert(
+            peer_id.clone(),
+            PeerRecord {
+                peer_id,
+                chain_id: chain_id.clone(),
+                protocol_version: version,
+                best_height: height,
+                tip_hash,
+            },
+        );
         Ok(())
     }
 
@@ -91,9 +105,13 @@ impl PeerManager {
         self.peers.values()
     }
 
-    pub fn len(&self) -> usize { self.peers.len() }
+    pub fn len(&self) -> usize {
+        self.peers.len()
+    }
 
-    pub fn is_empty(&self) -> bool { self.peers.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.peers.is_empty()
+    }
 
     /// Return a bounded request for the next range. A remote height is never
     /// accepted as proof that its chain is valid.
@@ -106,11 +124,17 @@ impl PeerManager {
         if limit == 0 || limit > 128 {
             return Err(PeerManagerError::InvalidSyncLimit);
         }
-        let peer = self.peers.get(peer_id).ok_or(PeerManagerError::UnknownPeer)?;
+        let peer = self
+            .peers
+            .get(peer_id)
+            .ok_or(PeerManagerError::UnknownPeer)?;
         if peer.best_height < local_next_height {
             return Ok(None);
         }
-        Ok(Some(PeerMessage::GetBlocks { from_height: local_next_height, limit }))
+        Ok(Some(PeerMessage::GetBlocks {
+            from_height: local_next_height,
+            limit,
+        }))
     }
 }
 
@@ -130,37 +154,54 @@ mod tests {
     #[test]
     fn registers_peer_only_for_matching_chain_and_version() {
         let mut book = PeerManager::new("fly-test", 2).unwrap();
-        assert_eq!(book.register_handshaken_peer("node-a", &hello("other", 9)), Err(PeerManagerError::WrongChain));
+        assert_eq!(
+            book.register_handshaken_peer("node-a", &hello("other", 9)),
+            Err(PeerManagerError::WrongChain)
+        );
         assert_eq!(book.len(), 0);
-        book.register_handshaken_peer("node-a", &hello("fly-test", 9)).unwrap();
+        book.register_handshaken_peer("node-a", &hello("fly-test", 9))
+            .unwrap();
         assert_eq!(book.peer("node-a").unwrap().best_height, 9);
     }
 
     #[test]
     fn enforces_capacity_but_allows_refresh() {
         let mut book = PeerManager::new("fly-test", 1).unwrap();
-        book.register_handshaken_peer("node-a", &hello("fly-test", 1)).unwrap();
-        book.register_handshaken_peer("node-a", &hello("fly-test", 3)).unwrap();
-        assert_eq!(book.register_handshaken_peer("node-b", &hello("fly-test", 4)), Err(PeerManagerError::CapacityReached));
+        book.register_handshaken_peer("node-a", &hello("fly-test", 1))
+            .unwrap();
+        book.register_handshaken_peer("node-a", &hello("fly-test", 3))
+            .unwrap();
+        assert_eq!(
+            book.register_handshaken_peer("node-b", &hello("fly-test", 4)),
+            Err(PeerManagerError::CapacityReached)
+        );
         assert_eq!(book.peer("node-a").unwrap().best_height, 3);
     }
 
     #[test]
     fn sync_requests_are_bounded_and_respect_advertised_height() {
         let mut book = PeerManager::new("fly-test", 2).unwrap();
-        book.register_handshaken_peer("node-a", &hello("fly-test", 10)).unwrap();
+        book.register_handshaken_peer("node-a", &hello("fly-test", 10))
+            .unwrap();
         assert_eq!(
             book.next_block_request("node-a", 8, 32).unwrap(),
-            Some(PeerMessage::GetBlocks { from_height: 8, limit: 32 })
+            Some(PeerMessage::GetBlocks {
+                from_height: 8,
+                limit: 32
+            })
         );
         assert_eq!(book.next_block_request("node-a", 11, 32).unwrap(), None);
-        assert_eq!(book.next_block_request("node-a", 1, 129), Err(PeerManagerError::InvalidSyncLimit));
+        assert_eq!(
+            book.next_block_request("node-a", 1, 129),
+            Err(PeerManagerError::InvalidSyncLimit)
+        );
     }
 
     #[test]
     fn removes_peer() {
         let mut book = PeerManager::new("fly-test", 2).unwrap();
-        book.register_handshaken_peer("node-a", &hello("fly-test", 1)).unwrap();
+        book.register_handshaken_peer("node-a", &hello("fly-test", 1))
+            .unwrap();
         assert!(book.remove_peer("node-a"));
         assert!(!book.remove_peer("node-a"));
         assert!(book.is_empty());

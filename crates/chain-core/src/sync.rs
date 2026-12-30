@@ -5,10 +5,7 @@
 
 use std::io::{Read, Write};
 
-use crate::{
-    CertifiedBlock, PeerMessage,
-    PersistentChain, StorageError, ValidatorSet,
-};
+use crate::{CertifiedBlock, PeerMessage, PersistentChain, StorageError, ValidatorSet};
 
 #[derive(Debug)]
 pub enum SyncError {
@@ -21,11 +18,15 @@ pub enum SyncError {
 }
 
 impl From<StorageError> for SyncError {
-    fn from(value: StorageError) -> Self { Self::Storage(value) }
+    fn from(value: StorageError) -> Self {
+        Self::Storage(value)
+    }
 }
 
 impl From<crate::TcpTransportError> for SyncError {
-    fn from(value: crate::TcpTransportError) -> Self { Self::Transport(value) }
+    fn from(value: crate::TcpTransportError) -> Self {
+        Self::Transport(value)
+    }
 }
 
 /// Requests and atomically applies one bounded block batch from an already
@@ -39,7 +40,10 @@ pub fn sync_once(
     if limit == 0 || limit > 128 {
         return Err(SyncError::InvalidLimit);
     }
-    let from_height = store.height().checked_add(1).ok_or(SyncError::WrongStartHeight)?;
+    let from_height = store
+        .height()
+        .checked_add(1)
+        .ok_or(SyncError::WrongStartHeight)?;
     crate::tcp_transport::write_message_io(stream, &PeerMessage::GetBlocks { from_height, limit })?;
 
     let response = crate::tcp_transport::read_message_io(stream)?;
@@ -55,9 +59,15 @@ pub fn sync_once(
     }
 
     for (index, certified) in blocks.iter().enumerate() {
-        let expected = from_height.checked_add(index as u64).ok_or(SyncError::NonContiguousBatch)?;
+        let expected = from_height
+            .checked_add(index as u64)
+            .ok_or(SyncError::NonContiguousBatch)?;
         if certified.signed_block.block.header.height != expected {
-            return Err(if index == 0 { SyncError::WrongStartHeight } else { SyncError::NonContiguousBatch });
+            return Err(if index == 0 {
+                SyncError::WrongStartHeight
+            } else {
+                SyncError::NonContiguousBatch
+            });
         }
     }
 
@@ -81,5 +91,9 @@ mod tests {
 }
 
 fn validate_limit(limit: u16) -> Result<(), SyncError> {
-    if limit == 0 || limit > 128 { Err(SyncError::InvalidLimit) } else { Ok(()) }
+    if limit == 0 || limit > 128 {
+        Err(SyncError::InvalidLimit)
+    } else {
+        Ok(())
+    }
 }

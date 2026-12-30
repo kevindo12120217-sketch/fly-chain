@@ -12,8 +12,8 @@ use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
 };
 use ed25519_dalek::{Signer, SigningKey};
-use fly_chain_core::{address_from_public_key, SignedTransaction, Transaction};
 use fly_chain_core::auth::signing_bytes;
+use fly_chain_core::{address_from_public_key, SignedTransaction, Transaction};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -75,7 +75,9 @@ impl UnlockedWallet {
     }
 
     pub fn public_key(&self) -> [u8; 32] {
-        SigningKey::from_bytes(&self.seed).verifying_key().to_bytes()
+        SigningKey::from_bytes(&self.seed)
+            .verifying_key()
+            .to_bytes()
     }
 
     pub fn address(&self) -> String {
@@ -96,7 +98,10 @@ impl UnlockedWallet {
         let encrypted = cipher
             .encrypt(
                 XNonce::from_slice(&nonce),
-                Payload { msg: &self.seed, aad: KEYSTORE_AAD },
+                Payload {
+                    msg: &self.seed,
+                    aad: KEYSTORE_AAD,
+                },
             )
             .map_err(|_| WalletError::EncryptionFailed)?;
         Ok(EncryptedKeystore {
@@ -121,7 +126,11 @@ impl UnlockedWallet {
         }
         let signing_key = SigningKey::from_bytes(&self.seed);
         let signature = signing_key.sign(&signing_bytes(&transaction)).to_bytes();
-        Ok(SignedTransaction { transaction, public_key, signature })
+        Ok(SignedTransaction {
+            transaction,
+            public_key,
+            signature,
+        })
     }
 }
 
@@ -138,12 +147,17 @@ impl EncryptedKeystore {
         let key = derive_key(passphrase, &self.salt)?;
         let cipher = XChaCha20Poly1305::new_from_slice(&key[..])
             .map_err(|_| WalletError::DecryptionFailed)?;
-        let plaintext = Zeroizing::new(cipher
-            .decrypt(
-                XNonce::from_slice(&self.nonce),
-                Payload { msg: &self.ciphertext, aad: KEYSTORE_AAD },
-            )
-            .map_err(|_| WalletError::DecryptionFailed)?);
+        let plaintext = Zeroizing::new(
+            cipher
+                .decrypt(
+                    XNonce::from_slice(&self.nonce),
+                    Payload {
+                        msg: &self.ciphertext,
+                        aad: KEYSTORE_AAD,
+                    },
+                )
+                .map_err(|_| WalletError::DecryptionFailed)?,
+        );
         let seed: [u8; SEED_BYTES] = plaintext
             .as_slice()
             .try_into()
@@ -165,7 +179,9 @@ impl EncryptedKeystore {
             .with_fixint_encoding()
             .with_limit(4096)
             .reject_trailing_bytes();
-        let keystore: Self = options.deserialize(bytes).map_err(|_| WalletError::InvalidKeystore)?;
+        let keystore: Self = options
+            .deserialize(bytes)
+            .map_err(|_| WalletError::InvalidKeystore)?;
         if keystore.version != KEYSTORE_VERSION {
             return Err(WalletError::UnsupportedKeystoreVersion);
         }
@@ -187,7 +203,10 @@ fn validate_passphrase(passphrase: &str) -> Result<(), WalletError> {
     Ok(())
 }
 
-fn derive_key(passphrase: &str, salt: &[u8; SALT_BYTES]) -> Result<Zeroizing<[u8; 32]>, WalletError> {
+fn derive_key(
+    passphrase: &str,
+    salt: &[u8; SALT_BYTES],
+) -> Result<Zeroizing<[u8; 32]>, WalletError> {
     let params = Params::new(KDF_MEMORY_KIB, KDF_ITERATIONS, KDF_LANES, Some(32))
         .map_err(|_| WalletError::KeyDerivationFailed)?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
@@ -217,7 +236,10 @@ mod tests {
     fn wrong_passphrase_cannot_unlock() {
         let wallet = UnlockedWallet::generate().unwrap();
         let encrypted = wallet.encrypt(PASSWORD).unwrap();
-        assert!(matches!(encrypted.unlock("incorrect-passphrase"), Err(WalletError::DecryptionFailed)));
+        assert!(matches!(
+            encrypted.unlock("incorrect-passphrase"),
+            Err(WalletError::DecryptionFailed)
+        ));
     }
 
     #[test]
@@ -226,19 +248,28 @@ mod tests {
         let encrypted = wallet.encrypt(PASSWORD).unwrap();
         let bytes = encrypted.to_bytes().unwrap();
         let decoded = EncryptedKeystore::from_bytes(&bytes).unwrap();
-        assert_eq!(decoded.unlock(PASSWORD).unwrap().address(), wallet.address());
+        assert_eq!(
+            decoded.unlock(PASSWORD).unwrap().address(),
+            wallet.address()
+        );
     }
 
     #[test]
     fn short_passphrase_is_rejected() {
         let wallet = UnlockedWallet::generate().unwrap();
-        assert_eq!(wallet.encrypt("short"), Err(WalletError::PassphraseTooShort));
+        assert_eq!(
+            wallet.encrypt("short"),
+            Err(WalletError::PassphraseTooShort)
+        );
     }
 
     #[test]
     fn excessively_long_passphrase_is_rejected_before_kdf() {
         let wallet = UnlockedWallet::generate().unwrap();
-        assert_eq!(wallet.encrypt(&"x".repeat(MAX_PASSPHRASE_BYTES + 1)), Err(WalletError::PassphraseTooLong));
+        assert_eq!(
+            wallet.encrypt(&"x".repeat(MAX_PASSPHRASE_BYTES + 1)),
+            Err(WalletError::PassphraseTooLong)
+        );
     }
 
     #[test]
@@ -246,7 +277,10 @@ mod tests {
         let wallet = UnlockedWallet::generate().unwrap();
         let mut encrypted = wallet.encrypt(PASSWORD).unwrap();
         encrypted.ciphertext[0] ^= 1;
-        assert!(matches!(encrypted.unlock(PASSWORD), Err(WalletError::DecryptionFailed)));
+        assert!(matches!(
+            encrypted.unlock(PASSWORD),
+            Err(WalletError::DecryptionFailed)
+        ));
     }
 
     #[test]
@@ -283,7 +317,13 @@ mod tests {
 
     #[test]
     fn malformed_keystore_is_rejected() {
-        assert_eq!(EncryptedKeystore::from_bytes(b"bad"), Err(WalletError::InvalidKeystore));
-        assert_eq!(EncryptedKeystore::from_bytes(&vec![0u8; 5000]), Err(WalletError::InvalidKeystore));
+        assert_eq!(
+            EncryptedKeystore::from_bytes(b"bad"),
+            Err(WalletError::InvalidKeystore)
+        );
+        assert_eq!(
+            EncryptedKeystore::from_bytes(&vec![0u8; 5000]),
+            Err(WalletError::InvalidKeystore)
+        );
     }
 }

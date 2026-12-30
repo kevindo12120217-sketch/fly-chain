@@ -23,11 +23,18 @@ pub enum PeerMessage {
         best_height: u64,
         tip_hash: [u8; 32],
     },
-    Ping { nonce: u64 },
-    Pong { nonce: u64 },
+    Ping {
+        nonce: u64,
+    },
+    Pong {
+        nonce: u64,
+    },
     Transaction(SignedTransaction),
     CertifiedBlock(CertifiedBlock),
-    GetBlocks { from_height: u64, limit: u16 },
+    GetBlocks {
+        from_height: u64,
+        limit: u16,
+    },
     Blocks(Vec<CertifiedBlock>),
 }
 
@@ -95,7 +102,11 @@ impl PeerMessage {
 
     fn validate(&self) -> Result<(), P2pError> {
         match self {
-            Self::Hello { protocol_version, chain_id, .. } => {
+            Self::Hello {
+                protocol_version,
+                chain_id,
+                ..
+            } => {
                 if *protocol_version != P2P_PROTOCOL_VERSION {
                     return Err(P2pError::UnsupportedVersion(*protocol_version));
                 }
@@ -113,8 +124,10 @@ impl PeerMessage {
                     return Err(P2pError::InvalidMessage);
                 }
             }
-            Self::Ping { .. } | Self::Pong { .. }
-            | Self::Transaction(_) | Self::CertifiedBlock(_) => {}
+            Self::Ping { .. }
+            | Self::Pong { .. }
+            | Self::Transaction(_)
+            | Self::CertifiedBlock(_) => {}
         }
         Ok(())
     }
@@ -144,40 +157,63 @@ mod tests {
     #[test]
     fn ping_round_trips() {
         let message = PeerMessage::Ping { nonce: 987 };
-        assert_eq!(PeerMessage::decode_frame(&message.encode_frame().unwrap()).unwrap(), message);
+        assert_eq!(
+            PeerMessage::decode_frame(&message.encode_frame().unwrap()).unwrap(),
+            message
+        );
     }
 
     #[test]
     fn rejects_bad_magic() {
         let mut frame = hello().encode_frame().unwrap();
         frame[0] = b'X';
-        assert_eq!(PeerMessage::decode_frame(&frame), Err(P2pError::InvalidMagic));
+        assert_eq!(
+            PeerMessage::decode_frame(&frame),
+            Err(P2pError::InvalidMagic)
+        );
     }
 
     #[test]
     fn rejects_unsupported_frame_version() {
         let mut frame = hello().encode_frame().unwrap();
         frame[4] = 2;
-        assert_eq!(PeerMessage::decode_frame(&frame), Err(P2pError::UnsupportedVersion(2)));
+        assert_eq!(
+            PeerMessage::decode_frame(&frame),
+            Err(P2pError::UnsupportedVersion(2))
+        );
     }
 
     #[test]
     fn rejects_truncated_and_trailing_frames() {
         let frame = hello().encode_frame().unwrap();
-        assert_eq!(PeerMessage::decode_frame(&frame[..frame.len() - 1]), Err(P2pError::LengthMismatch));
+        assert_eq!(
+            PeerMessage::decode_frame(&frame[..frame.len() - 1]),
+            Err(P2pError::LengthMismatch)
+        );
         let mut extended = frame;
         extended.push(0);
-        assert_eq!(PeerMessage::decode_frame(&extended), Err(P2pError::LengthMismatch));
+        assert_eq!(
+            PeerMessage::decode_frame(&extended),
+            Err(P2pError::LengthMismatch)
+        );
     }
 
     #[test]
     fn rejects_invalid_sync_limits() {
         assert_eq!(
-            PeerMessage::GetBlocks { from_height: 1, limit: 0 }.encode_frame(),
+            PeerMessage::GetBlocks {
+                from_height: 1,
+                limit: 0
+            }
+            .encode_frame(),
             Err(P2pError::InvalidMessage)
         );
         assert_eq!(
-            PeerMessage::GetBlocks { from_height: 1, limit: 129 }.encode_frame(),
+            PeerMessage::GetBlocks {
+                from_height: 1,
+                limit: 129
+            }
+            .encode_frame(),
             Err(P2pError::InvalidMessage)
         );
     }

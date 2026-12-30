@@ -91,7 +91,11 @@ impl SignedBlock {
         if self.signed_transactions.len() != self.block.transactions.len() {
             return Err(AuthenticationError::TransactionSetMismatch);
         }
-        for (signed, included) in self.signed_transactions.iter().zip(&self.block.transactions) {
+        for (signed, included) in self
+            .signed_transactions
+            .iter()
+            .zip(&self.block.transactions)
+        {
             if &signed.transaction != included {
                 return Err(AuthenticationError::TransactionSetMismatch);
             }
@@ -118,7 +122,11 @@ mod tests {
             fee: 1,
         };
         let signature = signing_key.sign(&signing_bytes(&transaction)).to_bytes();
-        let signed = SignedTransaction { transaction, public_key, signature };
+        let signed = SignedTransaction {
+            transaction,
+            public_key,
+            signature,
+        };
         (signing_key, signed)
     }
 
@@ -132,22 +140,34 @@ mod tests {
     fn signature_cannot_be_replayed_on_another_chain() {
         let (_, mut signed) = signed_payment();
         signed.transaction.chain_id = "fly-mainnet".into();
-        assert_eq!(signed.verify("fly-test-1"), Err(AuthenticationError::WrongChain));
-        assert_eq!(signed.verify("fly-mainnet"), Err(AuthenticationError::InvalidSignature));
+        assert_eq!(
+            signed.verify("fly-test-1"),
+            Err(AuthenticationError::WrongChain)
+        );
+        assert_eq!(
+            signed.verify("fly-mainnet"),
+            Err(AuthenticationError::InvalidSignature)
+        );
     }
 
     #[test]
     fn changing_amount_invalidates_signature() {
         let (_, mut signed) = signed_payment();
         signed.transaction.amount += 1;
-        assert_eq!(signed.verify("fly-test-1"), Err(AuthenticationError::InvalidSignature));
+        assert_eq!(
+            signed.verify("fly-test-1"),
+            Err(AuthenticationError::InvalidSignature)
+        );
     }
 
     #[test]
     fn public_key_must_match_sender_address() {
         let (_, mut signed) = signed_payment();
         signed.transaction.from = "fly1somebodyelse".into();
-        assert_eq!(signed.verify("fly-test-1"), Err(AuthenticationError::SenderDoesNotMatchPublicKey));
+        assert_eq!(
+            signed.verify("fly-test-1"),
+            Err(AuthenticationError::SenderDoesNotMatchPublicKey)
+        );
     }
 
     #[test]

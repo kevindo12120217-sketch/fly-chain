@@ -13,7 +13,7 @@ use std::{
 
 use bincode::Options;
 
-use crate::{CertifiedBlock, Chain, BlockError, LedgerState, ValidatorSet};
+use crate::{BlockError, CertifiedBlock, Chain, LedgerState, ValidatorSet};
 
 const MAGIC: &[u8; 9] = b"FLYSTORE1";
 const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
@@ -37,7 +37,9 @@ pub enum StorageError {
 }
 
 impl From<std::io::Error> for StorageError {
-    fn from(value: std::io::Error) -> Self { Self::Io(value) }
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value)
+    }
 }
 
 pub struct PersistentChain {
@@ -104,11 +106,17 @@ impl PersistentChain {
         })
     }
 
-    pub fn chain(&self) -> &Chain { &self.chain }
+    pub fn chain(&self) -> &Chain {
+        &self.chain
+    }
 
-    pub fn height(&self) -> u64 { self.chain.height() }
+    pub fn height(&self) -> u64 {
+        self.chain.height()
+    }
 
-    pub fn tip_hash(&self) -> crate::BlockHash { self.chain.tip_hash() }
+    pub fn tip_hash(&self) -> crate::BlockHash {
+        self.chain.tip_hash()
+    }
 
     /// Applies a certified block to a clone, writes and syncs the new snapshot,
     /// then publishes it in memory. Failed validation or disk writes leave the
@@ -210,29 +218,55 @@ impl PersistentChain {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
-    use std::{collections::BTreeMap, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        collections::BTreeMap,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     use crate::{
-        address_from_public_key, auth::signing_bytes, AccountState, Block,
-        SignedBlock, SignedTransaction, Transaction, ValidatorSet,
+        address_from_public_key, auth::signing_bytes, AccountState, Block, SignedBlock,
+        SignedTransaction, Transaction, ValidatorSet,
     };
 
     fn temp_path(label: &str) -> PathBuf {
-        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        std::env::temp_dir().join(format!("fly-chain-{label}-{}-{stamp}.bin", std::process::id()))
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "fly-chain-{label}-{}-{stamp}.bin",
+            std::process::id()
+        ))
     }
 
     fn setup() -> (LedgerState, Vec<SigningKey>, ValidatorSet, SigningKey) {
-        let validators: Vec<SigningKey> = (1u8..=4).map(|n| SigningKey::from_bytes(&[n; 32])).collect();
-        let set = ValidatorSet::new("fly-store-test", validators.iter().map(|k| k.verifying_key().to_bytes())).unwrap();
+        let validators: Vec<SigningKey> = (1u8..=4)
+            .map(|n| SigningKey::from_bytes(&[n; 32]))
+            .collect();
+        let set = ValidatorSet::new(
+            "fly-store-test",
+            validators.iter().map(|k| k.verifying_key().to_bytes()),
+        )
+        .unwrap();
         let sender_key = SigningKey::from_bytes(&[99u8; 32]);
         let sender = address_from_public_key(&sender_key.verifying_key().to_bytes());
         let mut state = LedgerState::new("fly-store-test");
-        state.accounts = BTreeMap::from([(sender, AccountState { balance: 100, nonce: 0 })]);
+        state.accounts = BTreeMap::from([(
+            sender,
+            AccountState {
+                balance: 100,
+                nonce: 0,
+            },
+        )]);
         (state, validators, set, sender_key)
     }
 
-    fn certified(chain: &Chain, validators: &[SigningKey], sender_key: &SigningKey, nonce: u64) -> CertifiedBlock {
+    fn certified(
+        chain: &Chain,
+        validators: &[SigningKey],
+        sender_key: &SigningKey,
+        nonce: u64,
+    ) -> CertifiedBlock {
         let sender = address_from_public_key(&sender_key.verifying_key().to_bytes());
         let tx = Transaction {
             chain_id: "fly-store-test".into(),
@@ -247,14 +281,28 @@ mod tests {
             public_key: sender_key.verifying_key().to_bytes(),
             signature: sender_key.sign(&signing_bytes(&tx)).to_bytes(),
         };
-        let block = Block::new("fly-store-test", chain.height() + 1, chain.tip_hash(), 1_000 + nonce, vec![tx]);
-        let message = crate::consensus::block_certificate_signing_bytes("fly-store-test", &block.hash());
-        let certificates = validators.iter().take(3).map(|key| crate::ValidatorSignature {
-            validator_address: address_from_public_key(&key.verifying_key().to_bytes()),
-            signature: key.sign(&message).to_bytes(),
-        }).collect();
+        let block = Block::new(
+            "fly-store-test",
+            chain.height() + 1,
+            chain.tip_hash(),
+            1_000 + nonce,
+            vec![tx],
+        );
+        let message =
+            crate::consensus::block_certificate_signing_bytes("fly-store-test", &block.hash());
+        let certificates = validators
+            .iter()
+            .take(3)
+            .map(|key| crate::ValidatorSignature {
+                validator_address: address_from_public_key(&key.verifying_key().to_bytes()),
+                signature: key.sign(&message).to_bytes(),
+            })
+            .collect();
         CertifiedBlock {
-            signed_block: SignedBlock { block, signed_transactions: vec![signed_tx] },
+            signed_block: SignedBlock {
+                block,
+                signed_transactions: vec![signed_tx],
+            },
             certificates,
         }
     }
@@ -273,7 +321,10 @@ mod tests {
         assert_eq!(reopened.height(), 1);
         let sender = address_from_public_key(&sender_key.verifying_key().to_bytes());
         assert_eq!(reopened.chain().state().accounts[&sender].balance, 89);
-        assert_eq!(reopened.chain().state().accounts["fly1recipient"].balance, 10);
+        assert_eq!(
+            reopened.chain().state().accounts["fly1recipient"].balance,
+            10
+        );
         let _ = fs::remove_file(path);
     }
 
@@ -297,7 +348,10 @@ mod tests {
         let (genesis, _, set, _) = setup();
         let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
         fs::write(&path, b"not a FLY store").unwrap();
-        assert!(matches!(PersistentChain::open(&path, genesis, &set), Err(StorageError::InvalidMagic)));
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &set),
+            Err(StorageError::InvalidMagic)
+        ));
         let _ = fs::remove_file(path);
     }
 
@@ -307,7 +361,10 @@ mod tests {
         let (genesis, _, set, _) = setup();
         let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
         let wrong = LedgerState::new("another-chain");
-        assert!(matches!(PersistentChain::open(&path, wrong, &set), Err(StorageError::GenesisMismatch)));
+        assert!(matches!(
+            PersistentChain::open(&path, wrong, &set),
+            Err(StorageError::GenesisMismatch)
+        ));
         let _ = fs::remove_file(path);
     }
 }

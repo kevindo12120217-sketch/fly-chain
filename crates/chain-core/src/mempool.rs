@@ -47,13 +47,21 @@ impl Mempool {
         }
     }
 
-    pub fn len(&self) -> usize { self.pending.len() }
+    pub fn len(&self) -> usize {
+        self.pending.len()
+    }
 
-    pub fn is_empty(&self) -> bool { self.pending.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+    }
 
-    pub fn base_state(&self) -> &LedgerState { &self.base_state }
+    pub fn base_state(&self) -> &LedgerState {
+        &self.base_state
+    }
 
-    pub fn pending_state(&self) -> &LedgerState { &self.overlay_state }
+    pub fn pending_state(&self) -> &LedgerState {
+        &self.overlay_state
+    }
 
     /// Stable transaction identifier commits to the signed payload.
     pub fn transaction_id(signed: &SignedTransaction) -> [u8; 32] {
@@ -78,7 +86,8 @@ impl Mempool {
         {
             return Err(MempoolError::OversizedField);
         }
-        signed.verify(&self.base_state.chain_id)
+        signed
+            .verify(&self.base_state.chain_id)
             .map_err(|_| MempoolError::InvalidSignature)?;
 
         let id = Self::transaction_id(&signed);
@@ -90,7 +99,9 @@ impl Mempool {
         }
 
         let mut next_overlay = self.overlay_state.clone();
-        next_overlay.apply_transaction(tx).map_err(MempoolError::InvalidTransaction)?;
+        next_overlay
+            .apply_transaction(tx)
+            .map_err(MempoolError::InvalidTransaction)?;
 
         self.pending.insert(id, signed);
         self.overlay_state = next_overlay;
@@ -102,7 +113,9 @@ impl Mempool {
     pub fn ordered_transactions(&self) -> Vec<SignedTransaction> {
         let mut values: Vec<_> = self.pending.iter().collect();
         values.sort_by(|(id_a, a), (id_b, b)| {
-            a.transaction.from.cmp(&b.transaction.from)
+            a.transaction
+                .from
+                .cmp(&b.transaction.from)
                 .then(a.transaction.nonce.cmp(&b.transaction.nonce))
                 .then(id_a.cmp(id_b))
         });
@@ -150,14 +163,20 @@ impl Mempool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ed25519_dalek::{Signer, SigningKey};
     use crate::{address_from_public_key, AccountState, Transaction};
+    use ed25519_dalek::{Signer, SigningKey};
 
     fn setup(capacity: usize) -> (Mempool, SigningKey) {
         let key = SigningKey::from_bytes(&[17u8; 32]);
         let address = address_from_public_key(&key.verifying_key().to_bytes());
         let mut state = LedgerState::new("fly-mempool-test");
-        state.accounts.insert(address, AccountState { balance: 1_000, nonce: 0 });
+        state.accounts.insert(
+            address,
+            AccountState {
+                balance: 1_000,
+                nonce: 0,
+            },
+        );
         (Mempool::with_capacity(state, capacity), key)
     }
 
@@ -182,7 +201,15 @@ mod tests {
         let (mut pool, key) = setup(10);
         pool.submit(signed(&key, 0, 100)).unwrap();
         assert_eq!(pool.len(), 1);
-        assert_eq!(pool.pending_state().accounts.values().next().unwrap().balance, 899);
+        assert_eq!(
+            pool.pending_state()
+                .accounts
+                .values()
+                .next()
+                .unwrap()
+                .balance,
+            899
+        );
     }
 
     #[test]
@@ -197,15 +224,30 @@ mod tests {
     fn rejects_replayed_or_out_of_order_nonce() {
         let (mut pool, key) = setup(10);
         pool.submit(signed(&key, 0, 100)).unwrap();
-        assert!(matches!(pool.submit(signed(&key, 0, 50)), Err(MempoolError::InvalidTransaction(TransactionError::IncorrectNonce))));
-        assert!(matches!(pool.submit(signed(&key, 2, 50)), Err(MempoolError::InvalidTransaction(TransactionError::IncorrectNonce))));
+        assert!(matches!(
+            pool.submit(signed(&key, 0, 50)),
+            Err(MempoolError::InvalidTransaction(
+                TransactionError::IncorrectNonce
+            ))
+        ));
+        assert!(matches!(
+            pool.submit(signed(&key, 2, 50)),
+            Err(MempoolError::InvalidTransaction(
+                TransactionError::IncorrectNonce
+            ))
+        ));
     }
 
     #[test]
     fn rejects_overspending_against_pending_overlay() {
         let (mut pool, key) = setup(10);
         pool.submit(signed(&key, 0, 900)).unwrap();
-        assert!(matches!(pool.submit(signed(&key, 1, 100)), Err(MempoolError::InvalidTransaction(TransactionError::InsufficientFunds))));
+        assert!(matches!(
+            pool.submit(signed(&key, 1, 100)),
+            Err(MempoolError::InvalidTransaction(
+                TransactionError::InsufficientFunds
+            ))
+        ));
     }
 
     #[test]
@@ -221,7 +263,10 @@ mod tests {
     fn enforces_capacity() {
         let (mut pool, key) = setup(1);
         pool.submit(signed(&key, 0, 10)).unwrap();
-        assert_eq!(pool.submit(signed(&key, 1, 10)), Err(MempoolError::PoolFull));
+        assert_eq!(
+            pool.submit(signed(&key, 1, 10)),
+            Err(MempoolError::PoolFull)
+        );
     }
 
     #[test]
@@ -232,10 +277,15 @@ mod tests {
         let first_id = pool.submit(first).unwrap();
         pool.submit(second).unwrap();
         let mut committed = pool.base_state().clone();
-        committed.apply_transaction(&signed(&key, 0, 10).transaction).unwrap();
+        committed
+            .apply_transaction(&signed(&key, 0, 10).transaction)
+            .unwrap();
         pool.update_committed_state(committed, &[first_id]);
         assert_eq!(pool.len(), 1);
-        assert_eq!(pool.pending_state().accounts.values().next().unwrap().nonce, 2);
+        assert_eq!(
+            pool.pending_state().accounts.values().next().unwrap().nonce,
+            2
+        );
     }
 
     #[test]

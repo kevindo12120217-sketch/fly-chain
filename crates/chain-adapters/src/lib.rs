@@ -43,21 +43,83 @@ pub struct NetworkDescriptor {
 }
 
 pub const NETWORKS: [NetworkDescriptor; 10] = [
-    NetworkDescriptor { network: Network::BitcoinMainnet, display_name: "Bitcoin", family: ChainFamily::BitcoinUtxo, evm_chain_id: None, read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::EthereumMainnet, display_name: "Ethereum", family: ChainFamily::EvmAccount, evm_chain_id: Some(1), read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::BnbSmartChainMainnet, display_name: "BNB Smart Chain", family: ChainFamily::EvmAccount, evm_chain_id: Some(56), read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::TronMainnet, display_name: "TRON", family: ChainFamily::TronAccount, evm_chain_id: None, read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::SolanaMainnet, display_name: "Solana", family: ChainFamily::SolanaRuntime, evm_chain_id: None, read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::BaseMainnet, display_name: "Base", family: ChainFamily::EvmAccount, evm_chain_id: Some(8453), read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::ArbitrumOne, display_name: "Arbitrum One", family: ChainFamily::EvmAccount, evm_chain_id: Some(42161), read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::PolygonPos, display_name: "Polygon PoS", family: ChainFamily::EvmAccount, evm_chain_id: Some(137), read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::SuiMainnet, display_name: "Sui", family: ChainFamily::SuiObject, evm_chain_id: None, read_only_adapter_implemented: false },
-    NetworkDescriptor { network: Network::AptosMainnet, display_name: "Aptos", family: ChainFamily::AptosMove, evm_chain_id: None, read_only_adapter_implemented: false },
+    NetworkDescriptor {
+        network: Network::BitcoinMainnet,
+        display_name: "Bitcoin",
+        family: ChainFamily::BitcoinUtxo,
+        evm_chain_id: None,
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::EthereumMainnet,
+        display_name: "Ethereum",
+        family: ChainFamily::EvmAccount,
+        evm_chain_id: Some(1),
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::BnbSmartChainMainnet,
+        display_name: "BNB Smart Chain",
+        family: ChainFamily::EvmAccount,
+        evm_chain_id: Some(56),
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::TronMainnet,
+        display_name: "TRON",
+        family: ChainFamily::TronAccount,
+        evm_chain_id: None,
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::SolanaMainnet,
+        display_name: "Solana",
+        family: ChainFamily::SolanaRuntime,
+        evm_chain_id: None,
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::BaseMainnet,
+        display_name: "Base",
+        family: ChainFamily::EvmAccount,
+        evm_chain_id: Some(8453),
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::ArbitrumOne,
+        display_name: "Arbitrum One",
+        family: ChainFamily::EvmAccount,
+        evm_chain_id: Some(42161),
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::PolygonPos,
+        display_name: "Polygon PoS",
+        family: ChainFamily::EvmAccount,
+        evm_chain_id: Some(137),
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::SuiMainnet,
+        display_name: "Sui",
+        family: ChainFamily::SuiObject,
+        evm_chain_id: None,
+        read_only_adapter_implemented: false,
+    },
+    NetworkDescriptor {
+        network: Network::AptosMainnet,
+        display_name: "Aptos",
+        family: ChainFamily::AptosMove,
+        evm_chain_id: None,
+        read_only_adapter_implemented: false,
+    },
 ];
 
 impl Network {
     pub fn descriptor(self) -> &'static NetworkDescriptor {
-        NETWORKS.iter().find(|entry| entry.network == self)
+        NETWORKS
+            .iter()
+            .find(|entry| entry.network == self)
             .expect("every Network variant must have a descriptor")
     }
 }
@@ -91,8 +153,13 @@ pub trait ReadOnlyAdapter {
 pub enum TransactionStatus {
     Unknown,
     Pending,
-    Included { block_reference: String, confirmations: Option<u64> },
-    Finalized { block_reference: String },
+    Included {
+        block_reference: String,
+        confirmations: Option<u64>,
+    },
+    Finalized {
+        block_reference: String,
+    },
     ReorgedOut,
 }
 
@@ -126,10 +193,25 @@ mod tests {
 
     #[test]
     fn non_evm_networks_are_not_misclassified() {
-        assert_eq!(Network::BitcoinMainnet.descriptor().family, ChainFamily::BitcoinUtxo);
-        assert_eq!(Network::TronMainnet.descriptor().family, ChainFamily::TronAccount);
-        assert_eq!(Network::SolanaMainnet.descriptor().family, ChainFamily::SolanaRuntime);
-        assert_eq!(Network::SuiMainnet.descriptor().family, ChainFamily::SuiObject);
-        assert_eq!(Network::AptosMainnet.descriptor().family, ChainFamily::AptosMove);
+        assert_eq!(
+            Network::BitcoinMainnet.descriptor().family,
+            ChainFamily::BitcoinUtxo
+        );
+        assert_eq!(
+            Network::TronMainnet.descriptor().family,
+            ChainFamily::TronAccount
+        );
+        assert_eq!(
+            Network::SolanaMainnet.descriptor().family,
+            ChainFamily::SolanaRuntime
+        );
+        assert_eq!(
+            Network::SuiMainnet.descriptor().family,
+            ChainFamily::SuiObject
+        );
+        assert_eq!(
+            Network::AptosMainnet.descriptor().family,
+            ChainFamily::AptosMove
+        );
     }
 }

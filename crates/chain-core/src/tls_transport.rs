@@ -24,7 +24,9 @@ pub fn mutual_tls_client_config(
     }
     let mut roots = RootCertStore::empty();
     for cert in trusted_roots {
-        roots.add(cert).map_err(|error| format!("invalid trust anchor: {error}"))?;
+        roots
+            .add(cert)
+            .map_err(|error| format!("invalid trust anchor: {error}"))?;
     }
     ClientConfig::builder()
         .with_root_certificates(roots)
@@ -44,7 +46,9 @@ pub fn mutual_tls_server_config(
     }
     let mut roots = RootCertStore::empty();
     for cert in trusted_client_roots {
-        roots.add(cert).map_err(|error| format!("invalid client trust anchor: {error}"))?;
+        roots
+            .add(cert)
+            .map_err(|error| format!("invalid client trust anchor: {error}"))?;
     }
     let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
         .build()
@@ -54,7 +58,6 @@ pub fn mutual_tls_server_config(
         .with_single_cert(server_chain, server_key)
         .map_err(|error| format!("invalid server identity: {error}"))
 }
-
 
 /// Establish a TLS client session on an already-connected TCP socket.
 /// The TLS handshake completes before this function returns.
@@ -66,7 +69,8 @@ pub fn connect_tls(
     let mut connection = rustls::ClientConnection::new(config, name)
         .map_err(|error| format!("TLS client setup failed: {error}"))?;
     while connection.is_handshaking() {
-        connection.complete_io(&mut socket)
+        connection
+            .complete_io(&mut socket)
             .map_err(|error| format!("TLS client handshake failed: {error}"))?;
     }
     Ok(rustls::StreamOwned::new(connection, socket))
@@ -81,7 +85,8 @@ pub fn accept_tls(
     let mut connection = rustls::ServerConnection::new(config)
         .map_err(|error| format!("TLS server setup failed: {error}"))?;
     while connection.is_handshaking() {
-        connection.complete_io(&mut socket)
+        connection
+            .complete_io(&mut socket)
             .map_err(|error| format!("TLS server handshake failed: {error}"))?;
     }
     Ok(rustls::StreamOwned::new(connection, socket))

@@ -23,7 +23,10 @@ impl ReserveAttestation {
     /// Internal trust boundary for a future verified reserve-report adapter.
     /// This does not verify a bank, custodian, account balance, or legal claim.
     pub(crate) fn from_verified_report(sequence: u64, eligible_usd_cents: u128) -> Self {
-        Self { sequence, eligible_usd_cents }
+        Self {
+            sequence,
+            eligible_usd_cents,
+        }
     }
 }
 
@@ -53,10 +56,16 @@ pub struct FlyUsdState {
 }
 
 impl FlyUsdState {
-    pub fn new(issuer: impl Into<String>, reserve_guardian: impl Into<String>) -> Result<Self, StablecoinError> {
+    pub fn new(
+        issuer: impl Into<String>,
+        reserve_guardian: impl Into<String>,
+    ) -> Result<Self, StablecoinError> {
         let issuer = issuer.into();
         let reserve_guardian = reserve_guardian.into();
-        if issuer.trim().is_empty() || reserve_guardian.trim().is_empty() || issuer == reserve_guardian {
+        if issuer.trim().is_empty()
+            || reserve_guardian.trim().is_empty()
+            || issuer == reserve_guardian
+        {
             return Err(StablecoinError::InvalidAuthority);
         }
         Ok(Self {
@@ -70,13 +79,17 @@ impl FlyUsdState {
         })
     }
 
-    pub fn total_supply(&self) -> u128 { self.total_supply }
+    pub fn total_supply(&self) -> u128 {
+        self.total_supply
+    }
 
     pub fn balance_of(&self, address: &str) -> u128 {
         self.balances.get(address).copied().unwrap_or(0)
     }
 
-    pub fn is_paused(&self) -> bool { self.paused }
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
 
     /// Records a strictly increasing reserve report from the trusted internal boundary.
     /// Production must verify the report's signature, source, scope, freshness and approval.
@@ -85,12 +98,19 @@ impl FlyUsdState {
         caller: &str,
         attestation: ReserveAttestation,
     ) -> Result<(), StablecoinError> {
-        if caller != self.reserve_guardian { return Err(StablecoinError::Unauthorized); }
-        if attestation.eligible_usd_cents == 0 { return Err(StablecoinError::InvalidAttestation); }
-        if let Some(previous) = self.last_reserve_sequence {
-            if attestation.sequence <= previous { return Err(StablecoinError::StaleAttestation); }
+        if caller != self.reserve_guardian {
+            return Err(StablecoinError::Unauthorized);
         }
-        let maximum_units = attestation.eligible_usd_cents
+        if attestation.eligible_usd_cents == 0 {
+            return Err(StablecoinError::InvalidAttestation);
+        }
+        if let Some(previous) = self.last_reserve_sequence {
+            if attestation.sequence <= previous {
+                return Err(StablecoinError::StaleAttestation);
+            }
+        }
+        let maximum_units = attestation
+            .eligible_usd_cents
             .checked_mul(USD_CENTS_TO_FLYUSD_UNITS)
             .ok_or(StablecoinError::ArithmeticOverflow)?;
         if self.total_supply > maximum_units {
@@ -103,18 +123,42 @@ impl FlyUsdState {
 
     /// Mints only within the latest recorded eligible-reserve ceiling.
     /// The caller identity must be supplied by authenticated consensus execution.
-    pub fn mint(&mut self, caller: &str, recipient: &str, amount: u128) -> Result<(), StablecoinError> {
-        if caller != self.issuer { return Err(StablecoinError::Unauthorized); }
-        if self.paused { return Err(StablecoinError::AssetPaused); }
-        if recipient.trim().is_empty() { return Err(StablecoinError::InvalidAddress); }
-        if amount == 0 { return Err(StablecoinError::ZeroAmount); }
-        if self.last_reserve_sequence.is_none() { return Err(StablecoinError::InvalidAttestation); }
-        let next_supply = self.total_supply.checked_add(amount).ok_or(StablecoinError::ArithmeticOverflow)?;
-        let reserve_ceiling = self.eligible_reserve_cents
+    pub fn mint(
+        &mut self,
+        caller: &str,
+        recipient: &str,
+        amount: u128,
+    ) -> Result<(), StablecoinError> {
+        if caller != self.issuer {
+            return Err(StablecoinError::Unauthorized);
+        }
+        if self.paused {
+            return Err(StablecoinError::AssetPaused);
+        }
+        if recipient.trim().is_empty() {
+            return Err(StablecoinError::InvalidAddress);
+        }
+        if amount == 0 {
+            return Err(StablecoinError::ZeroAmount);
+        }
+        if self.last_reserve_sequence.is_none() {
+            return Err(StablecoinError::InvalidAttestation);
+        }
+        let next_supply = self
+            .total_supply
+            .checked_add(amount)
+            .ok_or(StablecoinError::ArithmeticOverflow)?;
+        let reserve_ceiling = self
+            .eligible_reserve_cents
             .checked_mul(USD_CENTS_TO_FLYUSD_UNITS)
             .ok_or(StablecoinError::ArithmeticOverflow)?;
-        if next_supply > reserve_ceiling { return Err(StablecoinError::ReserveLimitExceeded); }
-        let next_balance = self.balance_of(recipient).checked_add(amount).ok_or(StablecoinError::ArithmeticOverflow)?;
+        if next_supply > reserve_ceiling {
+            return Err(StablecoinError::ReserveLimitExceeded);
+        }
+        let next_balance = self
+            .balance_of(recipient)
+            .checked_add(amount)
+            .ok_or(StablecoinError::ArithmeticOverflow)?;
         self.total_supply = next_supply;
         self.balances.insert(recipient.to_string(), next_balance);
         Ok(())
@@ -122,12 +166,23 @@ impl FlyUsdState {
 
     /// Burns tokens from the authenticated holder's balance.
     pub fn burn(&mut self, caller: &str, amount: u128) -> Result<(), StablecoinError> {
-        if self.paused { return Err(StablecoinError::AssetPaused); }
-        if caller.trim().is_empty() { return Err(StablecoinError::InvalidAddress); }
-        if amount == 0 { return Err(StablecoinError::ZeroAmount); }
+        if self.paused {
+            return Err(StablecoinError::AssetPaused);
+        }
+        if caller.trim().is_empty() {
+            return Err(StablecoinError::InvalidAddress);
+        }
+        if amount == 0 {
+            return Err(StablecoinError::ZeroAmount);
+        }
         let balance = self.balance_of(caller);
-        if balance < amount { return Err(StablecoinError::InsufficientBalance); }
-        let next_supply = self.total_supply.checked_sub(amount).ok_or(StablecoinError::ArithmeticOverflow)?;
+        if balance < amount {
+            return Err(StablecoinError::InsufficientBalance);
+        }
+        let next_supply = self
+            .total_supply
+            .checked_sub(amount)
+            .ok_or(StablecoinError::ArithmeticOverflow)?;
         self.balances.insert(caller.to_string(), balance - amount);
         self.total_supply = next_supply;
         Ok(())
@@ -135,7 +190,9 @@ impl FlyUsdState {
 
     /// Emergency pause authority is separate from issuance and reserve reconciliation.
     pub fn set_paused(&mut self, caller: &str, paused: bool) -> Result<(), StablecoinError> {
-        if caller != self.reserve_guardian { return Err(StablecoinError::Unauthorized); }
+        if caller != self.reserve_guardian {
+            return Err(StablecoinError::Unauthorized);
+        }
         self.paused = paused;
         Ok(())
     }
@@ -163,7 +220,10 @@ mod tests {
     #[test]
     fn cannot_mint_before_reserve_report() {
         let mut s = state();
-        assert_eq!(s.mint("issuer", "alice", 1), Err(StablecoinError::InvalidAttestation));
+        assert_eq!(
+            s.mint("issuer", "alice", 1),
+            Err(StablecoinError::InvalidAttestation)
+        );
         assert_eq!(s.total_supply(), 0);
     }
 
@@ -180,7 +240,10 @@ mod tests {
     fn mint_cannot_exceed_eligible_reserve_ceiling() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
-        assert_eq!(s.mint("issuer", "alice", 1_000_001), Err(StablecoinError::ReserveLimitExceeded));
+        assert_eq!(
+            s.mint("issuer", "alice", 1_000_001),
+            Err(StablecoinError::ReserveLimitExceeded)
+        );
         assert_eq!(s.total_supply(), 0);
     }
 
@@ -188,22 +251,37 @@ mod tests {
     fn only_issuer_can_mint() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
-        assert_eq!(s.mint("mallory", "mallory", 1), Err(StablecoinError::Unauthorized));
+        assert_eq!(
+            s.mint("mallory", "mallory", 1),
+            Err(StablecoinError::Unauthorized)
+        );
     }
 
     #[test]
     fn only_guardian_can_update_reserves_or_pause() {
         let mut s = state();
-        assert_eq!(s.reconcile_reserves("mallory", reserve(1, 100)), Err(StablecoinError::Unauthorized));
-        assert_eq!(s.set_paused("mallory", true), Err(StablecoinError::Unauthorized));
+        assert_eq!(
+            s.reconcile_reserves("mallory", reserve(1, 100)),
+            Err(StablecoinError::Unauthorized)
+        );
+        assert_eq!(
+            s.set_paused("mallory", true),
+            Err(StablecoinError::Unauthorized)
+        );
     }
 
     #[test]
     fn stale_or_replayed_reserve_sequence_is_rejected() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(7, 100)).unwrap();
-        assert_eq!(s.reconcile_reserves("guardian", reserve(7, 200)), Err(StablecoinError::StaleAttestation));
-        assert_eq!(s.reconcile_reserves("guardian", reserve(6, 200)), Err(StablecoinError::StaleAttestation));
+        assert_eq!(
+            s.reconcile_reserves("guardian", reserve(7, 200)),
+            Err(StablecoinError::StaleAttestation)
+        );
+        assert_eq!(
+            s.reconcile_reserves("guardian", reserve(6, 200)),
+            Err(StablecoinError::StaleAttestation)
+        );
     }
 
     #[test]
@@ -211,7 +289,10 @@ mod tests {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
         s.mint("issuer", "alice", 1_000_000).unwrap();
-        assert_eq!(s.reconcile_reserves("guardian", reserve(2, 99)), Err(StablecoinError::ReserveLimitExceeded));
+        assert_eq!(
+            s.reconcile_reserves("guardian", reserve(2, 99)),
+            Err(StablecoinError::ReserveLimitExceeded)
+        );
         assert_eq!(s.total_supply(), 1_000_000);
     }
 
@@ -231,13 +312,22 @@ mod tests {
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
         s.mint("issuer", "alice", 100).unwrap();
         s.set_paused("guardian", true).unwrap();
-        assert_eq!(s.mint("issuer", "alice", 1), Err(StablecoinError::AssetPaused));
+        assert_eq!(
+            s.mint("issuer", "alice", 1),
+            Err(StablecoinError::AssetPaused)
+        );
         assert_eq!(s.burn("alice", 1), Err(StablecoinError::AssetPaused));
     }
 
     #[test]
     fn invalid_authorities_are_rejected() {
-        assert_eq!(FlyUsdState::new("", "guardian"), Err(StablecoinError::InvalidAuthority));
-        assert_eq!(FlyUsdState::new("same", "same"), Err(StablecoinError::InvalidAuthority));
+        assert_eq!(
+            FlyUsdState::new("", "guardian"),
+            Err(StablecoinError::InvalidAuthority)
+        );
+        assert_eq!(
+            FlyUsdState::new("same", "same"),
+            Err(StablecoinError::InvalidAuthority)
+        );
     }
 }
