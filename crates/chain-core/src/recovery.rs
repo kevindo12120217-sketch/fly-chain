@@ -1271,13 +1271,19 @@ mod persistent_tests {
 
         let mut reopened = PersistentRecoveryRegistry::open(&path).unwrap();
         assert_eq!(
-            reopened.registry().incident("persist-containment").unwrap().status,
+            reopened
+                .registry()
+                .incident("persist-containment")
+                .unwrap()
+                .status,
             IncidentStatus::ContainmentRecorded
         );
         assert_eq!(reopened.registry().events().len(), 2);
         assert!(matches!(
             reopened.record_council_containment(&council, &proposal, &signatures, 20, 1),
-            Err(RecoveryStorageError::Recovery(RecoveryError::InvalidTransition))
+            Err(RecoveryStorageError::Recovery(
+                RecoveryError::InvalidTransition
+            ))
         ));
         let _ = fs::remove_file(path);
     }
