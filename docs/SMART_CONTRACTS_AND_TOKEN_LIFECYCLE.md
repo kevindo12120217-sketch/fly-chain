@@ -10,14 +10,11 @@ The ten external networks in the multi-chain registry are interoperability targe
 
 ## Recommended execution strategy
 
-Adopt an EVM-compatible execution environment for the first smart-contract release, subject to a separate technical and security review of the chosen maintained execution client/runtime and its licensing.
+FLY CHAIN is privacy-first. The shielded native FLY payment state machine is the priority and must not be replaced by a transparent EVM account ledger.
 
-Reasons:
-- Solidity and standard developer tooling are widely used across Ethereum and BNB Smart Chain.
-- Existing ERC-20-compatible contracts and tools can be adapted with a FLY CHAIN-specific chain ID, RPC endpoint, wallet configuration, and explorer.
-- The same contract bytecode can be deterministic across validators only if the runtime version, fork rules, gas schedule, precompiles, and transaction encoding are fixed by protocol rules.
+A deterministic EVM-compatible environment may be evaluated for general-purpose developer contracts because Solidity and Ethereum/BNB tooling are widely used. Treat it as a distinct contract execution capability with explicit public-data warnings and strict isolation from the shielded native-payment rules.
 
-This is a proposed decision, not an implemented VM. Do not claim EVM compatibility until conformance tests pass on multiple independent nodes.
+This is a proposed direction, not an implemented VM. Do not claim EVM compatibility until the selected maintained runtime passes conformance, determinism, resource-isolation, and security tests across independent nodes. If EVM compatibility conflicts with the privacy or security invariants of native FLY, preserve the privacy/security invariants and revise the contract design instead.
 
 ## Native FLY and user-created tokens
 
