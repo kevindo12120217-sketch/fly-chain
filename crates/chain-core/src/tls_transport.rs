@@ -5,7 +5,10 @@
 //! CA certificates securely. This module does not generate certificates or
 //! provide a certificate-authority service.
 
-use std::sync::Arc;
+use std::{net::TcpStream, sync::Arc, time::Duration};
+
+/// Maximum time allowed for a TLS handshake before the connection is failed closed.
+pub const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, ServerName},
@@ -66,6 +69,8 @@ pub fn connect_tls(
     config: Arc<ClientConfig>,
     name: ServerName<'static>,
 ) -> Result<rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>, String> {
+    socket.set_read_timeout(Some(TLS_HANDSHAKE_TIMEOUT)).map_err(|error| format!("TLS read timeout setup failed: {error}"))?;
+    socket.set_write_timeout(Some(TLS_HANDSHAKE_TIMEOUT)).map_err(|error| format!("TLS write timeout setup failed: {error}"))?;
     let mut connection = rustls::ClientConnection::new(config, name)
         .map_err(|error| format!("TLS client setup failed: {error}"))?;
     while connection.is_handshaking() {
@@ -82,6 +87,8 @@ pub fn accept_tls(
     mut socket: std::net::TcpStream,
     config: Arc<ServerConfig>,
 ) -> Result<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>, String> {
+    socket.set_read_timeout(Some(TLS_HANDSHAKE_TIMEOUT)).map_err(|error| format!("TLS read timeout setup failed: {error}"))?;
+    socket.set_write_timeout(Some(TLS_HANDSHAKE_TIMEOUT)).map_err(|error| format!("TLS write timeout setup failed: {error}"))?;
     let mut connection = rustls::ServerConnection::new(config)
         .map_err(|error| format!("TLS server setup failed: {error}"))?;
     while connection.is_handshaking() {
