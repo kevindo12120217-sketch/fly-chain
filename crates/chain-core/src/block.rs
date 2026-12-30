@@ -198,12 +198,10 @@ impl Chain {
         ))
     }
 
-    /// Authenticates every transaction before applying the block.
-    /// This still does not authenticate the block producer or provide consensus.
-    pub fn append_signed_block(
-        &mut self,
-        signed_block: SignedBlock,
-    ) -> Result<BlockHash, BlockError> {
+    /// Internal execution helper for already authenticated transactions.
+    /// Not exposed as a public commit API; production callers must use the
+    /// certified-block path below.
+    fn append_signed_block(&mut self, signed_block: SignedBlock) -> Result<BlockHash, BlockError> {
         if signed_block.block.transactions.len() > MAX_TRANSACTIONS_PER_BLOCK {
             return Err(BlockError::TooManyTransactions);
         }
@@ -230,9 +228,10 @@ impl Chain {
         self.append_signed_block(certified.signed_block)
     }
 
-    /// Validates and applies a block atomically. No state is committed if any
-    /// header or transaction check fails. This does not authenticate producers.
-    pub fn append_block(&mut self, block: Block) -> Result<BlockHash, BlockError> {
+    /// Internal deterministic state-transition helper. It deliberately is not
+    /// public: callers outside this crate must not advance a chain without a
+    /// validator certificate. Use append_certified_block for certified commits.
+    fn append_block(&mut self, block: Block) -> Result<BlockHash, BlockError> {
         if block.transactions.len() > MAX_TRANSACTIONS_PER_BLOCK {
             return Err(BlockError::TooManyTransactions);
         }

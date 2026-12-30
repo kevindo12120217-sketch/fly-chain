@@ -55,6 +55,7 @@ pub enum ValidatorSafetyError {
     WrongValidator,
     InvalidStoredSignature,
     ConflictingVote,
+    StaleVote,
     FileTooLarge,
     Encoding(String),
 }
@@ -68,7 +69,7 @@ pub struct ValidatorSafetyStore {
 
 impl ValidatorSafetyStore {
     /// Open or initialize the durable safety journal for one validator key.
-    pub fn open(
+    pub(crate) fn open(
         path: impl AsRef<Path>,
         chain_id: impl Into<String>,
         signing_key: &SigningKey,
@@ -102,11 +103,13 @@ impl ValidatorSafetyStore {
             }
             let verifying_key = signing_key.verifying_key();
             let mut seen = std::collections::BTreeSet::new();
+            let mut previous = None;
             for vote in &snapshot.votes {
                 let key = (vote.height, vote.round, vote.step);
-                if !seen.insert(key) {
+                if !seen.insert(key) || previous.is_some_and(|last| key <= last) {
                     return Err(ValidatorSafetyError::InvalidFile);
                 }
+                previous = Some(key);
                 verifying_key
                     .verify(
                         &vote_signing_bytes(
@@ -141,7 +144,7 @@ impl ValidatorSafetyStore {
     /// Sign and durably record one vote. A conflicting vote for the same
     /// height/round/step is rejected, including after process restart.
     /// Repeating the exact same vote returns its existing signature.
-    pub fn sign_vote(
+    pub(crate) fn sign_vote(
         &mut self,
         height: u64,
         round: u32,
@@ -164,6 +167,14 @@ impl ValidatorSafetyStore {
                 return Err(ValidatorSafetyError::ConflictingVote);
             }
             return Ok(existing.signature);
+        }
+
+        if let Some(last) = self.votes.last() {
+            let last_key = (last.height, last.round, last.step);
+            let next_key = (height, round, step);
+            if next_key <= last_key {
+                return Err(ValidatorSafetyError::StaleVote);
+            }
         }
 
         let signature = signing_key
@@ -313,6 +324,33 @@ mod tests {
             .sign_vote(2, 1, VoteStep::Precommit, [7; 32], &key)
             .unwrap();
         assert_eq!(first, second);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn stale_height_round_and_step_are_rejected() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[47; 32]);
+        let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        store
+            .sign_vote(10, 2, VoteStep::Precommit, [1; 32], &key)
+            .unwrap();
+
+        assert_eq!(
+            store.sign_vote(9, 9, VoteStep::Precommit, [2; 32], &key),
+            Err(ValidatorSafetyError::StaleVote)
+        );
+        assert_eq!(
+            store.sign_vote(10, 1, VoteStep::Precommit, [3; 32], &key),
+            Err(ValidatorSafetyError::StaleVote)
+        );
+        assert_eq!(
+            store.sign_vote(10, 2, VoteStep::Prevote, [4; 32], &key),
+            Err(ValidatorSafetyError::StaleVote)
+        );
+        store
+            .sign_vote(11, 0, VoteStep::Propose, [5; 32], &key)
+            .unwrap();
         let _ = fs::remove_file(path);
     }
 
