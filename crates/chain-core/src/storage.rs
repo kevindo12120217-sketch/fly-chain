@@ -193,7 +193,10 @@ impl PersistentChain {
         file.write_all(MAGIC)?;
         file.write_all(&payload)?;
         file.sync_all()?;
-        fs::rename(&temp_path, &self.path)?;
+        if let Err(error) = fs::rename(&temp_path, &self.path) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(StorageError::Io(error));
+        }
 
         if let Some(parent) = self.path.parent() {
             if !parent.as_os_str().is_empty() {
@@ -373,6 +376,25 @@ mod tests {
         let metadata = fs::metadata(&path).unwrap();
         assert_eq!(metadata.len(), MAX_STORE_BYTES + 1);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn failed_disk_replace_keeps_memory_state_unchanged_and_cleans_temp_file() {
+        let path = temp_path("replace-failure");
+        let (genesis, keys, set, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis, &set).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+
+        let block = certified(store.chain(), &keys, &sender_key, 0);
+        assert!(matches!(
+            store.append_certified_block(block, &set),
+            Err(StorageError::Io(_))
+        ));
+        assert_eq!(store.height(), 0);
+        assert!(!path.with_extension("flytmp").exists());
+
+        let _ = fs::remove_dir(&path);
     }
 
     #[test]
