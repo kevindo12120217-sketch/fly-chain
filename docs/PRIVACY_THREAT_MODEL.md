@@ -56,3 +56,12 @@ The protocol should aim to provide:
 ## Release blockers
 
 Do not launch a public testnet with real value until proof verification, supply integrity, nullifier handling, consensus integration, wallet recovery, and network metadata risks have been reviewed. Do not launch mainnet until independent audits and operational/legal readiness gates are complete.
+
+
+## Customer privacy acceptance criteria
+
+A release candidate must demonstrate that an ordinary public observer using the blockchain data and public explorer cannot retrieve an individual customer's shielded balance, transaction list, sender/recipient graph, or transfer amounts. Test cases must cover fresh wallets, repeated payments, change notes, wallet restoration, and low-activity periods.
+
+The customer's own wallet must be able to recover and display only the notes it is authorized to decrypt. Remote nodes must not receive spending keys, viewing keys, or address-specific scan queries that reveal the customer's wallet activity.
+
+These criteria do not promise protection against a compromised phone, disclosed recovery phrase, malicious wallet, merchant records, exchange records, traffic analysis, or voluntary disclosure. Those limitations must be explained plainly to customers.
