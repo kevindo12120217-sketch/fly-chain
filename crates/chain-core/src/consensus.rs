@@ -63,13 +63,13 @@ impl ValidatorSet {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ValidatorSignature {
     pub validator_address: String,
     pub signature: [u8; 64],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CertifiedBlock {
     pub signed_block: SignedBlock,
     pub certificates: Vec<ValidatorSignature>,
