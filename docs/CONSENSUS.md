@@ -4,7 +4,7 @@
 
 The repository contains an experimental static validator quorum-certificate verifier in `crates/chain-core/src/consensus.rs`. It verifies transaction signatures and requires a unique set of validator signatures exceeding two-thirds of a configured static validator set before a certified block can be appended through `Chain::append_certified_block`.
 
-This is a verification primitive only, not a complete Byzantine Fault Tolerant consensus protocol. It does not implement peer-to-peer networking, proposal/vote rounds, validator locking, view changes, fork choice, validator admission/removal, key rotation, slashing, state sync, snapshots, or persistent storage. The validator set is supplied by the caller and is not dynamically governed. Do not use this prototype to secure real funds or claim a decentralized mainnet.
+This is a verification primitive only, not a complete Byzantine Fault Tolerant consensus protocol. It does not implement peer-to-peer networking, proposal/vote rounds, validator locking, view changes, fork choice, validator admission/removal, key rotation, slashing, or distributed state sync. A local single-process certified-block snapshot/replay store now exists, but it is not a distributed state-sync protocol. The validator set is supplied by the caller and is not dynamically governed. Do not use this prototype to secure real funds or claim a decentralized mainnet.
 
 ## Requirements
 
