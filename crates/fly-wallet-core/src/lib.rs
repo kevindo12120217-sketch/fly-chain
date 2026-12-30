@@ -16,7 +16,7 @@ use fly_chain_core::{address_from_public_key, SignedTransaction, Transaction};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-const KEYSTORE_VERSION: u32 = 1;
+const KEYSTORE_VERSION: u32 = 2;
 const KDF_MEMORY_KIB: u32 = 64 * 1024;
 const KDF_ITERATIONS: u32 = 3;
 const KDF_LANES: u32 = 1;
@@ -25,7 +25,7 @@ const NONCE_BYTES: usize = 24;
 const SEED_BYTES: usize = 32;
 const MIN_PASSPHRASE_BYTES: usize = 12;
 const MAX_PASSPHRASE_BYTES: usize = 1024;
-const KEYSTORE_AAD: &[u8] = b"FLY_WALLET_KEYSTORE_V1";
+const KEYSTORE_AAD: &[u8] = b"FLY_WALLET_KEYSTORE_V2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WalletError {
