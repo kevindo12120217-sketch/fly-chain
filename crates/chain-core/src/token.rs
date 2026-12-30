@@ -49,7 +49,6 @@ impl TokenRegistry {
         caller: &str,
         frozen: bool,
     ) -> Result<(), TokenError> {
-        self.ensure_not_frozen(token_id)?;
         let token = self.tokens.get(token_id).ok_or(TokenError::UnknownToken)?;
         if token.owner != caller {
             return Err(TokenError::Unauthorized);
@@ -121,6 +120,7 @@ impl TokenRegistry {
         recipient: &str,
         amount: TokenAmount,
     ) -> Result<(), TokenError> {
+        self.ensure_not_frozen(token_id)?;
         if recipient.trim().is_empty() {
             return Err(TokenError::InvalidField);
         }
