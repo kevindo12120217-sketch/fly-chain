@@ -17,6 +17,7 @@ const MAGIC: &[u8; 8] = b"FLYAPP01";
 const FORMAT_VERSION: u32 = 1;
 const MAX_STATE_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_PROPOSAL_TRANSACTIONS: usize = 4096;
+pub const MAX_SIGNED_TRANSACTION_BYTES: usize = 4096;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppError {
@@ -30,6 +31,7 @@ pub enum AppError {
     NoPendingFinalize,
     HeightMismatch,
     ProposalTooLarge,
+    TransactionTooLarge,
     CommitmentMismatch,
 }
 
@@ -131,6 +133,9 @@ impl DeterministicApplication {
 
     /// ABCI CheckTx equivalent: authenticate and simulate against committed state.
     pub fn check_tx(&self, raw: &[u8]) -> Result<(), AppError> {
+        if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+            return Err(AppError::TransactionTooLarge);
+        }
         let signed: SignedTransaction =
             postcard::from_bytes(raw).map_err(|e| AppError::Encoding(e.to_string()))?;
         signed
@@ -155,6 +160,9 @@ impl DeterministicApplication {
         for raw in candidates {
             if selected.len() >= MAX_PROPOSAL_TRANSACTIONS {
                 break;
+            }
+            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+                continue;
             }
             let Some(next) = used.checked_add(raw.len()) else {
                 break;
@@ -187,6 +195,9 @@ impl DeterministicApplication {
         let mut used = 0usize;
         let mut working = self.state.clone();
         for raw in transactions {
+            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+                return false;
+            }
             let Some(next) = used.checked_add(raw.len()) else {
                 return false;
             };
@@ -229,6 +240,13 @@ impl DeterministicApplication {
         let mut working = self.state.clone();
         let mut results = Vec::with_capacity(transactions.len());
         for raw in transactions {
+            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+                results.push(TxExecutionResult {
+                    code: 1,
+                    log: "transaction too large".into(),
+                });
+                continue;
+            }
             let Some(next) = used.checked_add(raw.len()) else {
                 return Err(AppError::ProposalTooLarge);
             };
@@ -407,6 +425,22 @@ mod tests {
         assert_eq!(selected, vec![raw.clone()]);
         assert!(app.process_proposal(&selected, 1_000_000));
         assert!(!app.process_proposal(&[vec![0, 1, 2]], 1_000_000));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn oversized_transaction_is_rejected_before_decoding() {
+        let path = path();
+        let (genesis, _, _) = setup();
+        let app = DeterministicApplication::open(&path, genesis.clone()).unwrap();
+        let oversized = vec![0u8; MAX_SIGNED_TRANSACTION_BYTES + 1];
+        assert_eq!(app.check_tx(&oversized), Err(AppError::TransactionTooLarge));
+        assert!(app.prepare_proposal(&[oversized.clone()], usize::MAX).unwrap().is_empty());
+        assert!(!app.process_proposal(&[oversized.clone()], usize::MAX));
+        let mut app = app;
+        let (_, results) = app.finalize_block(1, &[oversized], usize::MAX).unwrap();
+        assert_eq!(results[0].code, 1);
+        assert_eq!(results[0].log, "transaction too large");
         let _ = fs::remove_file(path);
     }
 
