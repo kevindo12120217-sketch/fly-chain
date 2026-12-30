@@ -4,4 +4,5 @@ members = [
     "crates/chain-core",
     "crates/chain-adapters",
     "crates/merchant-payments",
+    "crates/fly-wallet-core",
 ]
