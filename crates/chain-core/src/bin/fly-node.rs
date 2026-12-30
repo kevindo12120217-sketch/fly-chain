@@ -1,91 +1,121 @@
-//! FLY CHAIN node bootstrap and persistent-store verification command.
+//! FLY CHAIN authenticated TLS node entry point.
 //!
-//! This executable opens the configured certified-chain store, replays and
-//! verifies its contents, then prints the recovered chain status. It is a
-//! bootstrap/inspection entry point, not yet a long-running consensus or P2P
-//! node service. Validator public keys are configuration, never private keys.
+//! Starts a serving-only P2P node. It verifies/replays the local certified
+//! chain store before listening. It does not run block production or BFT rounds.
 
-use std::{env, process};
+use std::{
+    env,
+    fs::File,
+    io::BufReader,
+    net::TcpListener,
+    process,
+    sync::Arc,
+};
 
-use fly_chain_core::{LedgerState, PersistentChain, ValidatorSet};
+use fly_chain_core::{
+    mutual_tls_server_config, open_shared_store, run_tls_p2p_listener, LedgerState, ValidatorSet,
+};
 
 fn usage() {
     eprintln!(
-        "Usage: fly-node --chain-id ID --store PATH --validators PUBKEY[,PUBKEY...]\n\
-         Each validator public key must be 64 hexadecimal characters (32 bytes).\n\
-         The command creates an empty genesis store if absent, or verifies and recovers it."
+        "Usage: fly-node --chain-id ID --node-id ID --store PATH \\\n\
+         --validators PUBKEY[,PUBKEY...] --listen HOST:PORT \\\n\
+         --tls-cert FILE --tls-key FILE --client-ca FILE --peer-pins SHA256[,SHA256...]"
     );
 }
 
-fn parse_key(value: &str) -> Result<[u8; 32], String> {
+fn parse_hex32(value: &str, label: &str) -> Result<[u8; 32], String> {
     if value.len() != 64 {
-        return Err("each validator public key must contain exactly 64 hex characters".into());
+        return Err(format!("{label} must contain exactly 64 hexadecimal characters"));
     }
-    let mut key = [0u8; 32];
-    for (index, byte) in key.iter_mut().enumerate() {
-        let start = index * 2;
-        *byte = u8::from_str_radix(&value[start..start + 2], 16)
-            .map_err(|_| "validator public key contains non-hexadecimal characters".to_string())?;
+    let mut bytes = [0u8; 32];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
+            .map_err(|_| format!("{label} contains non-hexadecimal characters"))?;
     }
-    Ok(key)
+    Ok(bytes)
+}
+
+fn read_certificates(path: &str) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>, String> {
+    let file = File::open(path).map_err(|error| format!("cannot open certificate file {path}: {error}"))?;
+    rustls_pemfile::certs(&mut BufReader::new(file))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("cannot parse certificates in {path}: {error}"))
+}
+
+fn required<'a>(values: &'a std::collections::BTreeMap<String, String>, key: &str) -> Result<&'a str, String> {
+    values.get(key).map(String::as_str).ok_or_else(|| format!("missing --{key}"))
 }
 
 fn run() -> Result<(), String> {
-    let mut chain_id = None;
-    let mut store_path = None;
-    let mut validators = None;
+    let mut values = std::collections::BTreeMap::new();
     let mut args = env::args().skip(1);
-
     while let Some(arg) = args.next() {
-        let value = match arg.as_str() {
-            "--chain-id" | "--store" | "--validators" => args
-                .next()
-                .ok_or_else(|| format!("missing value for {arg}"))?,
-            "--help" | "-h" => {
-                usage();
-                return Ok(());
-            }
-            _ => return Err(format!("unknown argument: {arg}")),
-        };
-        match arg.as_str() {
-            "--chain-id" => chain_id = Some(value),
-            "--store" => store_path = Some(value),
-            "--validators" => validators = Some(value),
-            _ => unreachable!(),
+        if arg == "--help" || arg == "-h" {
+            usage();
+            return Ok(());
+        }
+        let key = arg.strip_prefix("--").ok_or_else(|| format!("unexpected argument: {arg}"))?;
+        let value = args.next().ok_or_else(|| format!("missing value for --{key}"))?;
+        if values.insert(key.to_owned(), value).is_some() {
+            return Err(format!("duplicate argument --{key}"));
         }
     }
 
-    let chain_id = chain_id.ok_or_else(|| "missing --chain-id".to_string())?;
+    let chain_id = required(&values, "chain-id")?.to_owned();
     if chain_id.is_empty() || chain_id.len() > 64 {
-        return Err("--chain-id must contain between 1 and 64 UTF-8 bytes".into());
+        return Err("--chain-id must contain 1..=64 bytes".into());
     }
-    let store_path = store_path.ok_or_else(|| "missing --store".to_string())?;
-    let validator_keys = validators
-        .ok_or_else(|| "missing --validators".to_string())?
+    let node_id = required(&values, "node-id")?.to_owned();
+    let store_path = required(&values, "store")?;
+    let listen = required(&values, "listen")?;
+    let validator_keys = required(&values, "validators")?
         .split(',')
-        .map(parse_key)
+        .map(|key| parse_hex32(key, "validator public key"))
         .collect::<Result<Vec<_>, _>>()?;
-
-    let validator_set = ValidatorSet::new(chain_id.clone(), validator_keys)
+    let validators = ValidatorSet::new(chain_id.clone(), validator_keys)
         .map_err(|error| format!("invalid validator set: {error:?}"))?;
-    let genesis = LedgerState::new(chain_id.clone());
-    let chain = PersistentChain::open(&store_path, genesis, &validator_set)
-        .map_err(|error| format!("chain store recovery failed: {error:?}"))?;
 
-    let tip = chain
-        .tip_hash()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    println!("FLY CHAIN store verified");
+    let server_chain = read_certificates(required(&values, "tls-cert")?)?;
+    let trusted_client_roots = read_certificates(required(&values, "client-ca")?)?;
+    let key_file = File::open(required(&values, "tls-key")?)
+        .map_err(|error| format!("cannot open TLS private key: {error}"))?;
+    let server_key = rustls_pemfile::private_key(&mut BufReader::new(key_file))
+        .map_err(|error| format!("cannot parse TLS private key: {error}"))?
+        .ok_or_else(|| "TLS private key file contains no supported private key".to_string())?;
+    let tls_config = Arc::new(
+        mutual_tls_server_config(trusted_client_roots, server_chain, server_key)
+            .map_err(|error| format!("invalid TLS server configuration: {error}"))?,
+    );
+
+    let pins = required(&values, "peer-pins")?
+        .split(',')
+        .map(|pin| parse_hex32(pin, "peer certificate SHA-256 pin"))
+        .collect::<Result<Vec<_>, _>>()?;
+    if pins.is_empty() {
+        return Err("at least one --peer-pins entry is required".into());
+    }
+
+    let genesis = LedgerState::new(chain_id.clone());
+    let store = open_shared_store(store_path, genesis, &validators)
+        .map_err(|error| format!("chain store recovery failed: {error:?}"))?;
+    let recovered = {
+        let guard = store.lock().map_err(|_| "chain store lock poisoned".to_string())?;
+        (guard.height(), guard.tip_hash())
+    };
+    let listener = TcpListener::bind(listen)
+        .map_err(|error| format!("cannot bind P2P listener at {listen}: {error}"))?;
+
+    println!("FLY CHAIN serving node started");
+    println!("node_id={node_id}");
     println!("chain_id={chain_id}");
-    println!("height={}", chain.height());
-    println!("tip_hash={tip}");
-    println!("validators={}", validator_set.len());
-    println!("quorum_required={}", validator_set.quorum_size());
-    println!("store={store_path}");
-    println!("mode=bootstrap-and-recovery-check");
-    Ok(())
+    println!("listen={}", listener.local_addr().map_err(|e| e.to_string())?);
+    println!("recovered_height={}", recovered.0);
+    println!("trusted_validator_certificates={}", pins.len());
+    println!("mode=authenticated-tls-serving-only; consensus=disabled");
+
+    run_tls_p2p_listener(listener, tls_config, chain_id, node_id, pins, store)
+        .map_err(|error| format!("node listener stopped: {error:?}"))
 }
 
 fn main() {
