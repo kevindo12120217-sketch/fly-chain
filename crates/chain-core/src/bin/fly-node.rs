@@ -36,9 +36,7 @@ fn parse_hex32(value: &str, label: &str) -> Result<[u8; 32], String> {
     Ok(bytes)
 }
 
-fn read_certificates(
-    path: &str,
-) -> Result<Vec<CertificateDer<'static>>, String> {
+fn read_certificates(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
     CertificateDer::pem_file_iter(path)
         .map_err(|error| format!("cannot open certificate file {path}: {error}"))?
         .collect::<Result<Vec<_>, _>>()
