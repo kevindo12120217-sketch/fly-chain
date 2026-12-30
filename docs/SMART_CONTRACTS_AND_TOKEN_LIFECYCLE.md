@@ -49,6 +49,43 @@ Use separate identities and genesis configurations for:
 
 Testnet assets have no promised mainnet value. Testnet state must not be copied into mainnet. Mainnet genesis, native FLY supply, validator set/bootstrap, and upgrade policy require explicit review and reproducible release artifacts.
 
+## Speed, throughput, and low-fee design requirements
+
+Fast transfers and predictable low fees are first-class protocol requirements. They must be achieved through measured engineering, not by simply setting fees to zero or weakening validation.
+
+### Performance targets to validate
+
+The following are engineering goals for devnet/testnet planning, not current performance claims or guarantees:
+- Aim for sub-second transaction inclusion under normal, healthy network conditions.
+- Aim for practical user-visible finality in a few seconds, with the exact target determined by the selected consensus protocol and validator topology.
+- Measure sustained throughput and latency at realistic validator counts, geographic distribution, and adversarial load. Publish p50, p95, and p99 latency, transactions per second, failure rate, and resource usage.
+- Test congestion, validator restarts, network partitions, spam, and recovery before setting public service-level claims.
+
+Do not advertise a transactions-per-second figure until independent repeatable benchmarks support it. Fast block production is not the same as secure finality.
+
+### Fee model
+
+Design a low and predictable native-FLY fee model:
+- Keep ordinary native transfers inexpensive, with a clearly disclosed minimum anti-spam charge.
+- Smart-contract execution pays according to deterministic computation and storage use; more expensive operations must consume more gas.
+- Use a protocol-defined base fee and bounded congestion adjustment, with a transparent maximum-fee estimate before wallet signing.
+- Consider a bounded priority tip for users who need faster inclusion during congestion; never make tips mandatory in normal conditions.
+- Prevent fee-market manipulation, denial-of-service, state-bloat attacks, and validator under-compensation.
+- Review fee parameters through measured testnet data and a documented governance process. Do not promise a fixed fiat-equivalent fee because FLY's market price can change.
+
+### Engineering choices to evaluate
+
+- A high-performance, deterministic execution client with optimized state access and caching that cannot change consensus results.
+- Efficient transaction and block encoding, signature verification, batching where safe, and parallel execution only for transactions proven to have no conflicting state dependencies.
+- A consensus protocol with fast, clearly defined finality and safe behavior during partitions; choose it only after threat-model and validator simulations.
+- Pruning and state-growth controls that preserve independent verification and recovery.
+- Rate limits, per-account or per-resource anti-spam controls, and mempool policies that do not censor valid low-fee transactions arbitrarily.
+- RPC redundancy, peer diversity, monitoring, and geographically distributed validators.
+
+### Required performance gates
+
+Before public testnet, build repeatable benchmarks for transfer-only and smart-contract workloads. Before mainnet, demonstrate target latency and throughput under load, bounded fee behavior during congestion, safe finality, spam resistance, state growth controls, and recovery from validator/network failures. Publish the benchmark methodology and raw results.
+
 ## Privacy boundary
 
 An EVM-compatible public contract is transparent by default: calldata, contract storage, token balances, transfers, and events are generally publicly observable. ERC-20 tokens do not inherit the shielded privacy design proposed for native FLY.
