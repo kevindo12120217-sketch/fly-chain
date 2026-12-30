@@ -33,7 +33,11 @@ fn restrict_file_permissions(_file: &File) -> Result<(), ValidatorSafetyError> {
 
 fn open_private_file(path: &Path, truncate: bool) -> Result<File, ValidatorSafetyError> {
     let mut options = OpenOptions::new();
-    options.create(true).read(true).write(true).truncate(truncate);
+    options
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(truncate);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
