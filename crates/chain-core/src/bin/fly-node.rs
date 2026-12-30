@@ -3,20 +3,11 @@
 //! Starts a serving-only P2P node. It verifies/replays the local certified
 //! chain store before listening. It does not run block production or BFT rounds.
 
-use std::{
-    env,
-    fs::File,
-    io::BufReader,
-    net::TcpListener,
-    process,
-    sync::Arc,
-    time::Duration,
-};
+use std::{env, fs::File, io::BufReader, net::TcpListener, process, sync::Arc, time::Duration};
 
 use fly_chain_core::{
-    mutual_tls_client_config, mutual_tls_server_config, open_shared_store,
-    run_tls_p2p_listener, spawn_background_sync, BackgroundSyncConfig, LedgerState,
-    ValidatorSet,
+    mutual_tls_client_config, mutual_tls_server_config, open_shared_store, run_tls_p2p_listener,
+    spawn_background_sync, BackgroundSyncConfig, LedgerState, ValidatorSet,
 };
 
 fn usage() {
@@ -141,7 +132,10 @@ fn run() -> Result<(), String> {
             mutual_tls_client_config(peer_ca, client_chain, client_key)
                 .map_err(|error| format!("invalid outbound TLS client configuration: {error}"))?,
         );
-        let peer_pin = parse_hex32(required(&values, "peer-pin")?, "peer certificate SHA-256 pin")?;
+        let peer_pin = parse_hex32(
+            required(&values, "peer-pin")?,
+            "peer certificate SHA-256 pin",
+        )?;
         Some(
             spawn_background_sync(BackgroundSyncConfig {
                 address: peer_address.clone(),
@@ -171,7 +165,11 @@ fn run() -> Result<(), String> {
     println!("trusted_validator_certificates={}", pins.len());
     println!(
         "mode=authenticated-tls-serving{}; consensus=disabled",
-        if _sync_worker.is_some() { "+background-sync" } else { "" }
+        if _sync_worker.is_some() {
+            "+background-sync"
+        } else {
+            ""
+        }
     );
 
     run_tls_p2p_listener(listener, tls_config, chain_id, node_id, pins, store)
