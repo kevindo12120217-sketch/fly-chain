@@ -84,7 +84,6 @@ pub fn run_tls_p2p_listener(
                 }
                 let config = Arc::clone(&tls_config);
                 let chain = chain_id.clone();
-                let node = local_node_id.clone();
                 let pins = trusted_peer_leaf_sha256.clone();
                 let shared = Arc::clone(&store);
                 let spawn_result = thread::Builder::new()
@@ -136,11 +135,9 @@ fn serve_peer(
         best_height: height,
         tip_hash,
     };
-    let remote = exchange_tls_hello(&mut stream, &local_hello, chain_id)
+    let _remote = exchange_tls_hello(&mut stream, &local_hello, chain_id)
         .map_err(NodeRuntimeError::Protocol)?;
-    if matches!(remote, PeerMessage::Hello { .. }) {
-        // A successful TLS pin + chain-bound Hello is the admission condition.
-    }
+    // A successful TLS pin + chain-bound Hello is the admission condition.
 
     loop {
         let request = crate::tcp_transport::read_message_io(&mut stream)
