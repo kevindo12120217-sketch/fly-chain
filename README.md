@@ -108,3 +108,10 @@ The current `fly1 + SHA-256(public key)` address format is provisional and must 
 ## Important
 
 Privacy is not a promise of perfect anonymity or untraceability. Endpoint security, network metadata, exchanges, counterparties, and user behavior can reveal information. An exchange controls its own customer records and identity checks; FLY cannot erase or override those records. Never send private keys, seed phrases, passwords, or API tokens to contributors. Never use this prototype to custody real funds.
+
+
+## TCP peer transport prototype
+
+A minimal blocking TCP transport now reads the fixed 10-byte frame header before allocating the bounded payload, enforces the 2 MiB frame cap, applies read/write timeouts during the symmetric Hello handshake, and rejects peers that announce a different chain ID or protocol version. The peer's advertised height and tip are informational hints only and must never be trusted as consensus state. Loopback tests cover matching and mismatched chain handshakes.
+
+**Security and production limitations:** this transport is plaintext and does not authenticate peer identities, encrypt traffic, discover peers, limit connection counts, score peers, or implement transaction gossip/block synchronization. It is suitable only as an early transport prototype in trusted test environments—not as an internet-facing production node.
