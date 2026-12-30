@@ -6,7 +6,6 @@
 //! transactions, and independent security review remain integration/release gates.
 
 use argon2::{Algorithm, Argon2, Params, Version};
-use bincode::Options;
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     XChaCha20Poly1305, XNonce,
@@ -167,7 +166,7 @@ impl EncryptedKeystore {
 
     /// Encode the encrypted keystore for local file storage or platform storage.
     pub fn to_bytes(&self) -> Result<Vec<u8>, WalletError> {
-        bincode::serialize(self).map_err(|_| WalletError::InvalidKeystore)
+        postcard::to_allocvec(self).map_err(|_| WalletError::InvalidKeystore)
     }
 
     /// Decode a keystore with strict size limits before accepting it.
@@ -175,13 +174,8 @@ impl EncryptedKeystore {
         if bytes.len() > 4096 {
             return Err(WalletError::InvalidKeystore);
         }
-        let options = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .with_limit(4096)
-            .reject_trailing_bytes();
-        let keystore: Self = options
-            .deserialize(bytes)
-            .map_err(|_| WalletError::InvalidKeystore)?;
+        let keystore: Self =
+            postcard::from_bytes(bytes).map_err(|_| WalletError::InvalidKeystore)?;
         if keystore.version != KEYSTORE_VERSION {
             return Err(WalletError::UnsupportedKeystoreVersion);
         }
