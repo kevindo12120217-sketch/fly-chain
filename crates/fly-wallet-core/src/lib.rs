@@ -335,4 +335,28 @@ mod tests {
             Err(WalletError::InvalidKeystore)
         );
     }
+
+    #[test]
+    fn unsupported_keystore_version_is_rejected_during_decode() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let mut encrypted = wallet.encrypt(PASSWORD).unwrap();
+        encrypted.version = KEYSTORE_VERSION + 1;
+        let bytes = encrypted.to_bytes().unwrap();
+        assert_eq!(
+            EncryptedKeystore::from_bytes(&bytes),
+            Err(WalletError::UnsupportedKeystoreVersion)
+        );
+    }
+
+    #[test]
+    fn invalid_ciphertext_length_is_rejected_during_decode() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let mut encrypted = wallet.encrypt(PASSWORD).unwrap();
+        encrypted.ciphertext.pop();
+        let bytes = encrypted.to_bytes().unwrap();
+        assert_eq!(
+            EncryptedKeystore::from_bytes(&bytes),
+            Err(WalletError::InvalidKeystore)
+        );
+    }
 }
