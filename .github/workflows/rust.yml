@@ -2,7 +2,7 @@ name: Rust checks
 
 on:
   push:
-    branches: [main, "security/**"]
+    branches: [main]
   pull_request:
     branches: [main]
 
