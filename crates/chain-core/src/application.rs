@@ -385,9 +385,13 @@ mod tests {
         assert_eq!(app.state().state_root(), genesis.state_root());
         assert_eq!(app.commit().unwrap(), root);
         assert_eq!(app.height(), 1);
-        let reopened = DeterministicApplication::open(&path, genesis).unwrap();
+        let reopened = DeterministicApplication::open_verified(&path, genesis.clone(), 1, root).unwrap();
         assert_eq!(reopened.height(), 1);
         assert_eq!(reopened.app_hash(), root);
+        assert!(matches!(
+            DeterministicApplication::open_verified(&path, genesis, 0, root),
+            Err(AppError::CommitmentMismatch)
+        ));
         let _ = fs::remove_file(path);
     }
 
