@@ -19,6 +19,8 @@ Independent privacy-first blockchain research and development project for the Fl
 
 - `docs/PRIVACY_ARCHITECTURE.md` — privacy-first protocol direction and phases.
 - `docs/PRIVACY_THREAT_MODEL.md` — assets, adversaries, limitations, and mitigations.
+- `docs/PRIVACY_AND_EXCHANGE_BOUNDARIES.md` — public-chain privacy goals and what exchanges can still observe.
+- `docs/COLD_WALLET_DESIGN.md` — offline signer and cold-custody design.
 - `docs/FLY_WALLET_REQUIREMENTS.md` — requirements for the official mobile wallet.
 - `docs/PROTOCOL.md` — initial protocol notes.
 - `docs/CONSENSUS.md` — consensus requirements and safety assumptions.
@@ -39,4 +41,4 @@ Independent privacy-first blockchain research and development project for the Fl
 
 ## Important
 
-Privacy is not a promise of perfect anonymity or untraceability. Endpoint security, network metadata, exchanges, counterparties, and user behavior can reveal information. Never send private keys, seed phrases, passwords, or API tokens to contributors. Never use this prototype to custody real funds.
+Privacy is not a promise of perfect anonymity or untraceability. Endpoint security, network metadata, exchanges, counterparties, and user behavior can reveal information. An exchange controls its own customer records and identity checks; FLY cannot erase or override those records. Never send private keys, seed phrases, passwords, or API tokens to contributors. Never use this prototype to custody real funds.
