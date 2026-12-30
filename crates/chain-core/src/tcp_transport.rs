@@ -19,11 +19,21 @@ pub enum TcpTransportError {
 }
 
 pub fn write_message(stream: &mut TcpStream, message: &PeerMessage) -> Result<(), TcpTransportError> {
+    write_message_io(stream, message)
+}
+
+/// Write a bounded protocol frame to any stream, including a rustls TLS stream.
+pub fn write_message_io<W: Write>(stream: &mut W, message: &PeerMessage) -> Result<(), TcpTransportError> {
     let frame = message.encode_frame().map_err(|_| TcpTransportError::InvalidFrame)?;
     stream.write_all(&frame).map_err(|e| TcpTransportError::Io(e.to_string()))
 }
 
 pub fn read_message(stream: &mut TcpStream) -> Result<PeerMessage, TcpTransportError> {
+    read_message_io(stream)
+}
+
+/// Read a bounded protocol frame from any stream, including a rustls TLS stream.
+pub fn read_message_io<R: Read>(stream: &mut R) -> Result<PeerMessage, TcpTransportError> {
     let mut header = [0u8; HEADER_BYTES];
     stream.read_exact(&mut header).map_err(|e| TcpTransportError::Io(e.to_string()))?;
     if &header[..4] != MAGIC {
