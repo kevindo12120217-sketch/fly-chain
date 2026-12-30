@@ -174,8 +174,11 @@ impl EncryptedKeystore {
         if bytes.len() > 4096 {
             return Err(WalletError::InvalidKeystore);
         }
-        let keystore: Self =
-            postcard::from_bytes(bytes).map_err(|_| WalletError::InvalidKeystore)?;
+        let (keystore, remaining): (Self, &[u8]) =
+            postcard::take_from_bytes(bytes).map_err(|_| WalletError::InvalidKeystore)?;
+        if !remaining.is_empty() {
+            return Err(WalletError::InvalidKeystore);
+        }
         if keystore.version != KEYSTORE_VERSION {
             return Err(WalletError::UnsupportedKeystoreVersion);
         }
@@ -317,6 +320,18 @@ mod tests {
         );
         assert_eq!(
             EncryptedKeystore::from_bytes(&vec![0u8; 5000]),
+            Err(WalletError::InvalidKeystore)
+        );
+    }
+
+    #[test]
+    fn keystore_with_trailing_bytes_is_rejected() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let encrypted = wallet.encrypt(PASSWORD).unwrap();
+        let mut bytes = encrypted.to_bytes().unwrap();
+        bytes.extend_from_slice(b"unexpected-data");
+        assert_eq!(
+            EncryptedKeystore::from_bytes(&bytes),
             Err(WalletError::InvalidKeystore)
         );
     }
