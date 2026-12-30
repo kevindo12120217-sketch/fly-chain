@@ -143,3 +143,12 @@ This policy does not mean the network can skip validation. Validators must verif
 Avoid optional transparent transfers in the initial customer payment product. Any future transparent mode, bridge, exchange integration, merchant reporting, or selective disclosure feature must clearly explain what information is revealed and require explicit user action where appropriate.
 
 Network metadata is a separate risk: peers or remote RPC providers may observe IP addresses, connection timing, and transaction submission metadata. The protocol and wallet must document and mitigate these risks; cryptographic shielding alone does not hide them.
+
+
+## Cold custody is separate from transaction privacy
+
+FLY Wallet should offer an optional cold-storage path in addition to protocol-level shielded payments. A cold wallet protects spending keys by keeping them offline; shielded transactions protect customer payment data on-chain. Neither property implies the other.
+
+The proposed wallet model includes an offline signer, an online watch-only/coordinator app, and an air-gapped transaction approval flow. The offline device must independently decode and verify transaction details before signing. Use a versioned, authenticated transfer format and reviewed hardware protocols. Do not call an ordinary online phone a cold wallet.
+
+The cold-wallet design is a requirement only; it has not been implemented. Shielded proof generation and offline signing must be jointly benchmarked and reviewed before selecting the final protocol.
