@@ -22,6 +22,7 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/PRIVACY_AND_EXCHANGE_BOUNDARIES.md` — public-chain privacy goals and what exchanges can still observe.
 - `docs/COLD_WALLET_DESIGN.md` — offline signer and cold-custody design.
 - `docs/FLY_WALLET_SECURITY_IMPLEMENTATION.md` — wallet key protection, mobile integration requirements, offline signing, and release gates.
+- `docs/FORMAT_VERSIONING_AND_MIGRATION.md` — current prototype format versions, breaking bincode-to-postcard change, and migration release requirements.
 - `docs/FLY_WALLET_REQUIREMENTS.md` — requirements for the official mobile wallet.
 - `docs/PROTOCOL.md` — initial protocol notes.
 - `docs/CONSENSUS.md` — validator certificate prototype, BFT requirements, and consensus roadmap.
