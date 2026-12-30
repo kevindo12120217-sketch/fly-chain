@@ -55,6 +55,7 @@ pub enum ValidatorSafetyError {
     WrongValidator,
     InvalidStoredSignature,
     ConflictingVote,
+    StaleVote,
     FileTooLarge,
     Encoding(String),
 }
@@ -102,11 +103,13 @@ impl ValidatorSafetyStore {
             }
             let verifying_key = signing_key.verifying_key();
             let mut seen = std::collections::BTreeSet::new();
+            let mut previous = None;
             for vote in &snapshot.votes {
                 let key = (vote.height, vote.round, vote.step);
-                if !seen.insert(key) {
+                if !seen.insert(key) || previous.is_some_and(|last| key <= last) {
                     return Err(ValidatorSafetyError::InvalidFile);
                 }
+                previous = Some(key);
                 verifying_key
                     .verify(
                         &vote_signing_bytes(
@@ -164,6 +167,14 @@ impl ValidatorSafetyStore {
                 return Err(ValidatorSafetyError::ConflictingVote);
             }
             return Ok(existing.signature);
+        }
+
+        if let Some(last) = self.votes.last() {
+            let last_key = (last.height, last.round, last.step);
+            let next_key = (height, round, step);
+            if next_key <= last_key {
+                return Err(ValidatorSafetyError::StaleVote);
+            }
         }
 
         let signature = signing_key
