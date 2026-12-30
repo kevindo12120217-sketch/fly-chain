@@ -46,8 +46,6 @@ struct SafetySnapshot {
     chain_id: String,
     validator_address: String,
     votes: Vec<PersistedVote>,
-    // Holding this descriptor keeps the advisory exclusive lock for the store lifetime.
-    _lock_file: File,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +69,8 @@ pub struct ValidatorSafetyStore {
     chain_id: String,
     validator_address: String,
     votes: Vec<PersistedVote>,
+    // Holding this descriptor keeps the advisory exclusive lock for the store lifetime.
+    _lock_file: File,
 }
 
 impl ValidatorSafetyStore {
