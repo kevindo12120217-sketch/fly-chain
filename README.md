@@ -23,7 +23,7 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/COLD_WALLET_DESIGN.md` — offline signer and cold-custody design.
 - `docs/FLY_WALLET_REQUIREMENTS.md` — requirements for the official mobile wallet.
 - `docs/PROTOCOL.md` — initial protocol notes.
-- `docs/CONSENSUS.md` — consensus requirements and safety assumptions.
+- `docs/CONSENSUS.md` — validator certificate prototype, BFT requirements, and consensus roadmap.
 - `docs/TOKENOMICS.md` — decisions required before defining FLY issuance.
 - `docs/SECURITY.md` — security and release gates.
 - `docs/CROSS_CHAIN_SECURITY.md` — deferred cross-chain security requirements.
@@ -67,7 +67,7 @@ Run locally with:
 cargo test --workspace --all-targets
 ```
 
-**Important limitations:** this is not a live peer-to-peer blockchain. It does not yet verify transaction signatures, implement consensus/finality, persist blocks, enforce production genesis/supply rules, or provide shielded transactions. SHA-256 block linking alone does not make a chain secure. Do not use this prototype for real funds.
+**Important limitations:** this is not a live peer-to-peer blockchain or complete BFT consensus. The validator set is static and supplied by the caller; there are no proposal/vote rounds, view changes, networking, validator governance, persistent storage, production genesis/supply rules, or shielded transactions. SHA-256 block linking and quorum-certificate verification alone do not make a secure chain. Do not use this prototype for real funds.
 
 ## FLYUSD issuance prototype\n\nThe core now includes an experimental `stablecoin` state machine with a distinct `FLYUSD` asset ID, six-decimal integer accounting, issuer-only minting, holder burns, a separate reserve-guardian role, monotonically increasing reserve-report sequence numbers, a reserve ceiling, and an emergency pause. Unit tests cover the state transitions and rejection cases.\n\n**Critical limitation:** reserve attestations are only an internal trust-boundary placeholder. No bank/custodian integration, signed reserve reports, legal issuer, real USD reserves, redemption service, independent attestation, or production governance exists. Passing code tests does not prove USD backing or a 1:1 market peg. The module must not be used to issue real-value tokens.\n\n## Transaction authentication prototype
 
