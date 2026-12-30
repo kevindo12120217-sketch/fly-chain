@@ -30,6 +30,14 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/MULTICHAIN_CORE_AND_ADOPTION.md` — ten external network adapters and adoption context.\n- `docs/INVESTOR_AND_ECOSYSTEM_STRATEGY.md` — investor readiness, ecosystem adoption, funding stages, governance, tokenomics transparency, and measurable release gates.
 - `docs/SMART_CONTRACTS_AND_TOKEN_LIFECYCLE.md` — EVM-compatible smart-contract direction, native FLY vs user-created tokens, testnet/mainnet release gates, and privacy boundaries.
 - `docs/FLY_TRAVEL_PAYMENT_ARCHITECTURE.md` — traveler checkout, merchant settlement, refunds, and multi-chain FLY design.
+- `docs/FLYSMARTGLOBAL_CHECKOUT_INTEGRATION.md` — future checkout API contract and payment verification requirements.
+- `crates/merchant-payments` — deterministic Rust invoice/payment state-machine prototype; no live chain verification or deployed API.
+
+## Flysmartglobal website
+
+- Intended future domain: `https://flysmartglobalword.com` (purchased through Namecheap by the project owner).
+- Website status: still under development; not yet complete or deployed.
+- FLY checkout is not enabled. Integration will happen only after the website, wallet, chain verification, security, and legal release gates are met.
 - `crates/chain-core` — legacy educational Rust account/token prototype; not privacy-preserving and not production code.
 - `crates/chain-adapters` — initial typed network registry and read-only adapter interface for BTC, ETH, BNB, TRON, Solana, Base, Arbitrum, Polygon, Sui, and Aptos; no live RPC adapters yet.
 - `config/genesis.example.json` — non-production example only.
