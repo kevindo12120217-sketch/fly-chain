@@ -18,14 +18,14 @@ pub enum AuthenticationError {
     TransactionSetMismatch,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SignedTransaction {
     pub transaction: Transaction,
     pub public_key: [u8; 32],
     pub signature: [u8; 64],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SignedBlock {
     pub block: Block,
     /// Must correspond one-to-one and in order with block.transactions.
