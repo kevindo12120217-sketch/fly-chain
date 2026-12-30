@@ -35,6 +35,7 @@ pub struct PersistedVote {
     pub round: u32,
     pub step: VoteStep,
     pub block_hash: [u8; 32],
+    #[serde(with = "serde_big_array::BigArray")]
     pub signature: [u8; 64],
 }
 
