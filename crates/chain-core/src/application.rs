@@ -58,10 +58,7 @@ pub struct DeterministicApplication {
 
 impl DeterministicApplication {
     /// Open a persisted application state, or initialize it from genesis.
-    pub fn open(
-        path: impl AsRef<Path>,
-        genesis: LedgerState,
-    ) -> Result<Self, AppError> {
+    pub fn open(path: impl AsRef<Path>, genesis: LedgerState) -> Result<Self, AppError> {
         let path = path.as_ref().to_path_buf();
         if !path.exists() {
             let app = Self {
