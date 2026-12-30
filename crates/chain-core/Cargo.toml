@@ -16,6 +16,7 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 fs2 = "0.4"
 serde-big-array = "0.5"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
 
 [[bin]]
 name = "fly-node"
