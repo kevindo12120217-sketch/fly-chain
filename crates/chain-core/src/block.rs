@@ -511,7 +511,13 @@ mod tests {
         let mut chain = funded_chain();
         let before_state = chain.state().clone();
         let transactions = vec![payment(0); MAX_TRANSACTIONS_PER_BLOCK + 1];
-        let block = next_block(&chain, transactions);
+        let block = Block::new(
+            "fly-test-1",
+            1,
+            chain.tip_hash(),
+            1_000,
+            transactions,
+        );
         assert_eq!(
             chain.append_block(block),
             Err(BlockError::TooManyTransactions)
