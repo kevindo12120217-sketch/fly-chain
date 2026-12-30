@@ -31,7 +31,6 @@ pub use recovery::{
     RecoveryRegistry, RecoveryStorageError,
 };
 pub use storage::{PersistentChain, StorageError};
-pub use validator_safety::{vote_signing_bytes, PersistedVote, ValidatorSafetyError, ValidatorSafetyStore, VoteStep};
 pub use sync::{sync_once, SyncError};
 pub use tcp_transport::{
     handshake as tcp_handshake, read_message as read_tcp_message,
@@ -39,6 +38,9 @@ pub use tcp_transport::{
 };
 pub use tls_transport::{
     accept_tls, connect_tls, mutual_tls_client_config, mutual_tls_server_config, server_name,
+};
+pub use validator_safety::{
+    vote_signing_bytes, PersistedVote, ValidatorSafetyError, ValidatorSafetyStore, VoteStep,
 };
 
 use std::collections::BTreeMap;
