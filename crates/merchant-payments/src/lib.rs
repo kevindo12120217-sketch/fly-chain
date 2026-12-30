@@ -241,7 +241,8 @@ mod tests {
     fn cannot_overflow_received_total() {
         let mut i = invoice();
         i.amount_minor = u128::MAX;
-        assert_eq!(i.apply_verified_payment(&payment("tx-1", u128::MAX)), Ok(InvoiceStatus::Paid));
-        assert_eq!(i.apply_verified_payment(&payment("tx-2", 1)), Err(InvoiceError::InvoiceNotOpen));
+        assert_eq!(i.apply_verified_payment(&payment("tx-1", u128::MAX - 1)), Ok(InvoiceStatus::Underpaid));
+        assert_eq!(i.apply_verified_payment(&payment("tx-2", 2)), Err(InvoiceError::ArithmeticOverflow));
+        assert_eq!(i.received_minor, u128::MAX - 1);
     }
 }
