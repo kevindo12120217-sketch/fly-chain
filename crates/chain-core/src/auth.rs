@@ -4,7 +4,7 @@
 //! SHA-256(public_key). This is NOT a finalized address standard.
 //! Secret-key generation/storage and wallet integration are out of scope.
 
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::{Block, Transaction};
@@ -76,7 +76,7 @@ impl SignedTransaction {
         }
         let signature = Signature::from_bytes(&self.signature);
         verifying_key
-            .verify(&signing_bytes(&self.transaction), &signature)
+            .verify_strict(&signing_bytes(&self.transaction), &signature)
             .map_err(|_| AuthenticationError::InvalidSignature)
     }
 }
