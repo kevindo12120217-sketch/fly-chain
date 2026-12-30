@@ -39,7 +39,7 @@ Independent privacy-first blockchain research and development project for the Fl
 - Intended future domain: `https://flysmartglobalword.com` (purchased through Namecheap by the project owner).
 - Website status: still under development; not yet complete or deployed.
 - FLY checkout is not enabled. Integration will happen only after the website, wallet, chain verification, security, and legal release gates are met.
-- `crates/chain-core` — legacy educational Rust account/token prototype; not privacy-preserving and not production code.
+- `crates/chain-core` — early Rust execution/authentication prototype plus a reserve-gated FLYUSD issuance state-machine prototype; neither is production code or connected to verified bank/custodian reserves.
 - `crates/chain-adapters` — initial typed network registry and read-only adapter interface for BTC, ETH, BNB, TRON, Solana, Base, Arbitrum, Polygon, Sui, and Aptos; no live RPC adapters yet.
 - `config/genesis.example.json` — non-production example only.
 
@@ -69,7 +69,7 @@ cargo test --workspace --all-targets
 
 **Important limitations:** this is not a live peer-to-peer blockchain. It does not yet verify transaction signatures, implement consensus/finality, persist blocks, enforce production genesis/supply rules, or provide shielded transactions. SHA-256 block linking alone does not make a chain secure. Do not use this prototype for real funds.
 
-## Transaction authentication prototype
+## FLYUSD issuance prototype\n\nThe core now includes an experimental `stablecoin` state machine with a distinct `FLYUSD` asset ID, six-decimal integer accounting, issuer-only minting, holder burns, a separate reserve-guardian role, monotonically increasing reserve-report sequence numbers, a reserve ceiling, and an emergency pause. Unit tests cover the state transitions and rejection cases.\n\n**Critical limitation:** reserve attestations are only an internal trust-boundary placeholder. No bank/custodian integration, signed reserve reports, legal issuer, real USD reserves, redemption service, independent attestation, or production governance exists. Passing code tests does not prove USD backing or a 1:1 market peg. The module must not be used to issue real-value tokens.\n\n## Transaction authentication prototype
 
 The core now also includes an Ed25519 authentication path:
 
