@@ -1,0 +1,84 @@
+//! Mutual-TLS configuration helpers for encrypted, certificate-authenticated
+//! FLY CHAIN peer channels.
+//!
+//! Operators must provision certificates out of band and distribute trusted
+//! CA certificates securely. This module does not generate certificates or
+//! provide a certificate-authority service.
+
+use std::sync::Arc;
+
+use rustls::{
+    pki_types::{CertificateDer, PrivateKeyDer, ServerName},
+    ClientConfig, RootCertStore, ServerConfig,
+};
+
+/// Build a TLS client that validates the server chain against explicit roots
+/// and presents its own certificate for mutual authentication.
+pub fn mutual_tls_client_config(
+    trusted_roots: Vec<CertificateDer<'static>>,
+    client_chain: Vec<CertificateDer<'static>>,
+    client_key: PrivateKeyDer<'static>,
+) -> Result<ClientConfig, String> {
+    if trusted_roots.is_empty() || client_chain.is_empty() {
+        return Err("trusted roots and client certificate chain must not be empty".into());
+    }
+    let mut roots = RootCertStore::empty();
+    for cert in trusted_roots {
+        roots.add(cert).map_err(|error| format!("invalid trust anchor: {error}"))?;
+    }
+    ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_client_auth_cert(client_chain, client_key)
+        .map_err(|error| format!("invalid client identity: {error}"))
+}
+
+/// Build a TLS server that requires and validates a client certificate against
+/// the supplied trust roots, then presents the server certificate chain.
+pub fn mutual_tls_server_config(
+    trusted_client_roots: Vec<CertificateDer<'static>>,
+    server_chain: Vec<CertificateDer<'static>>,
+    server_key: PrivateKeyDer<'static>,
+) -> Result<ServerConfig, String> {
+    if trusted_client_roots.is_empty() || server_chain.is_empty() {
+        return Err("trusted client roots and server certificate chain must not be empty".into());
+    }
+    let mut roots = RootCertStore::empty();
+    for cert in trusted_client_roots {
+        roots.add(cert).map_err(|error| format!("invalid client trust anchor: {error}"))?;
+    }
+    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
+        .build()
+        .map_err(|error| format!("invalid client verifier: {error}"))?;
+    ServerConfig::builder()
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(server_chain, server_key)
+        .map_err(|error| format!("invalid server identity: {error}"))
+}
+
+/// Parse a DNS server name for use with rustls client connections.
+pub fn server_name(name: &str) -> Result<ServerName<'static>, String> {
+    ServerName::try_from(name.to_owned()).map_err(|_| "invalid TLS server name".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_empty_client_trust_configuration() {
+        let key = PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(vec![1, 2, 3]));
+        assert!(mutual_tls_client_config(Vec::new(), Vec::new(), key).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_server_trust_configuration() {
+        let key = PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(vec![1, 2, 3]));
+        assert!(mutual_tls_server_config(Vec::new(), Vec::new(), key).is_err());
+    }
+
+    #[test]
+    fn validates_server_name_syntax() {
+        assert!(server_name("node.flychain.example").is_ok());
+        assert!(server_name("").is_err());
+    }
+}
