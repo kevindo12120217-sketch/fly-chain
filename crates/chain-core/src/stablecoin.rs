@@ -194,6 +194,9 @@ impl FlyUsdState {
         if caller != self.reserve_guardian {
             return Err(StablecoinError::Unauthorized);
         }
+        if !paused && (self.last_reserve_sequence.is_none() || self.eligible_reserve_cents == 0) {
+            return Err(StablecoinError::InvalidAttestation);
+        }
         self.paused = paused;
         Ok(())
     }
@@ -229,6 +232,16 @@ mod tests {
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
         assert_eq!(s.mint("issuer", "alice", 1), Err(StablecoinError::AssetPaused));
         assert_eq!(s.total_supply(), 0);
+    }
+
+    #[test]
+    fn issuance_cannot_be_unpaused_without_a_reserve_report() {
+        let mut s = state();
+        assert_eq!(
+            s.set_paused("guardian", false),
+            Err(StablecoinError::InvalidAttestation)
+        );
+        assert!(s.is_paused());
     }
 
     #[test]
