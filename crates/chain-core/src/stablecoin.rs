@@ -93,7 +93,7 @@ impl FlyUsdState {
 
     /// Records a strictly increasing reserve report from the trusted internal boundary.
     /// Production must verify the report's signature, source, scope, freshness and approval.
-    pub fn reconcile_reserves(
+    pub(crate) fn reconcile_reserves(
         &mut self,
         caller: &str,
         attestation: ReserveAttestation,
@@ -123,7 +123,7 @@ impl FlyUsdState {
 
     /// Mints only within the latest recorded eligible-reserve ceiling.
     /// The caller identity must be supplied by authenticated consensus execution.
-    pub fn mint(
+    pub(crate) fn mint(
         &mut self,
         caller: &str,
         recipient: &str,
@@ -165,7 +165,7 @@ impl FlyUsdState {
     }
 
     /// Burns tokens from the authenticated holder's balance.
-    pub fn burn(&mut self, caller: &str, amount: u128) -> Result<(), StablecoinError> {
+    pub(crate) fn burn(&mut self, caller: &str, amount: u128) -> Result<(), StablecoinError> {
         if self.paused {
             return Err(StablecoinError::AssetPaused);
         }
@@ -189,7 +189,7 @@ impl FlyUsdState {
     }
 
     /// Emergency pause authority is separate from issuance and reserve reconciliation.
-    pub fn set_paused(&mut self, caller: &str, paused: bool) -> Result<(), StablecoinError> {
+    pub(crate) fn set_paused(&mut self, caller: &str, paused: bool) -> Result<(), StablecoinError> {
         if caller != self.reserve_guardian {
             return Err(StablecoinError::Unauthorized);
         }
