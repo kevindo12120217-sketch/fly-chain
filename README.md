@@ -117,8 +117,10 @@ A minimal blocking TCP transport now reads the fixed 10-byte frame header before
 **Security and production limitations:** this transport is plaintext and does not authenticate peer identities, encrypt traffic, discover peers, limit connection counts, score peers, or implement transaction gossip/block synchronization. It is suitable only as an early transport prototype in trusted test environments—not as an internet-facing production node.
 
 
-## Peer registry and sync planning
+## Bounded block synchronization prototype
 
-The core now has a bounded in-memory peer registry. It accepts peer records only after the caller completes a successful TCP Hello handshake, checks chain ID and protocol version again, caps the number of peers, supports peer removal/refresh, and creates bounded `GetBlocks` requests when a peer advertises a higher height.
+The core now has a one-batch TCP sync primitive in `crates/chain-core/src/sync.rs`. It requests at most 128 blocks, checks the response type, requested starting height, and contiguous block heights, then delegates cryptographic certificate, transaction-signature, parent-link, and state-transition checks to the chain validator.
 
-**Important:** advertised height is only a synchronization hint, not proof of a valid chain. Every received certified block must still pass the configured validator quorum, transaction signatures, parent/height checks, and deterministic state transition before it is committed. The registry does not yet run an accept loop, reconnect peers, discover peers, relay transactions, or execute a complete block download/verification loop.
+Persistent storage now supports atomic batch append: the entire batch is validated against a cloned chain, one new snapshot is persisted, and only then is the in-memory chain advanced. If any block fails validation or persistence, the batch is not published as partially committed.
+
+**Limitations:** this is a caller-driven one-batch primitive, not a continuously running sync service. It assumes the TCP peer has already completed the current prototype handshake. The TCP channel remains plaintext and unauthenticated; there is no peer identity authentication, encrypted transport, peer discovery, reconnect loop, fork-choice, state-sync protocol, or complete BFT consensus. The peer's advertised height and tip remain untrusted hints.
