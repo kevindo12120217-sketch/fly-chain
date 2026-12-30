@@ -137,6 +137,21 @@ Authentication is defense in depth, not a single password or one-time code. The 
 
 These are requirements only. They are not implemented in the current prototype.
 
+## 10. Bitcoin-inspired independent verification principles
+
+These principles are design requirements for FLY, not a claim that Bitcoin's exact transaction model or Proof of Work will be copied:
+
+- Every fully validating FLY node must independently verify every block and state transition against the same published consensus rules. A producer's signature or a hosted RPC response is never sufficient proof that a block is valid.
+- Use cryptographic hash-linking for block history and authenticated state commitments so unauthorized history or state changes are detectable.
+- Define canonical transaction encoding, strict parsing, signature/domain separation, replay protection, and explicit chain/network identifiers before transactions are signed.
+- Prevent double-spends at the protocol level. For shielded notes, verify nullifier uniqueness and proof validity across forks and reorganization handling.
+- Enforce value conservation and issuance limits on every node; no block producer or validator may create value outside the published rules.
+- Publish test vectors and reference validation behavior so independent implementations can check the same rules.
+- Keep consensus and execution deterministic: honest nodes processing the same valid history must derive the same state.
+- Treat consensus changes as security-critical protocol upgrades with public review, compatibility tests, and explicit activation rules.
+
+FLY will adapt these verification principles to its own shielded-by-default design. It will not copy Bitcoin's Proof of Work or UTXO model automatically; consensus and transaction architecture must be selected through threat modeling, simulation, and independent review.
+
 ## Current status
 
 This is a target baseline, not an implementation report. The repository remains an early research scaffold. No production shielded protocol, audited consensus, secure mobile wallet, hardware signer, or deployed FLY network exists yet.
