@@ -318,6 +318,36 @@ mod tests {
     }
 
     #[test]
+    fn state_root_mismatch_is_rejected_without_changing_memory_or_disk() {
+        let path = temp_path("state-root-mismatch");
+        let (genesis, keys, set, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis, &set).unwrap();
+        let before = fs::read(&path).unwrap();
+        let mut bad = certified(store.chain(), &keys, &sender_key, 0);
+        bad.signed_block.block.header.state_root[0] ^= 1;
+        let message = crate::consensus::block_certificate_signing_bytes(
+            "fly-store-test",
+            &bad.signed_block.block.hash(),
+        );
+        bad.certificates = keys
+            .iter()
+            .take(3)
+            .map(|key| crate::ValidatorSignature {
+                validator_address: address_from_public_key(&key.verifying_key().to_bytes()),
+                signature: key.sign(&message).to_bytes(),
+            })
+            .collect();
+
+        assert!(matches!(
+            store.append_certified_block(bad, &set),
+            Err(StorageError::InvalidBlock(BlockError::StateRootMismatch))
+        ));
+        assert_eq!(store.height(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn invalid_certificate_does_not_change_memory_or_disk() {
         let path = temp_path("atomic");
         let (genesis, keys, set, sender_key) = setup();
