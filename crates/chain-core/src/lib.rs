@@ -41,7 +41,8 @@ pub use tcp_transport::{
     write_message as write_tcp_message, TcpTransportError,
 };
 pub use tls_transport::{
-    accept_tls, connect_tls, mutual_tls_client_config, mutual_tls_server_config, server_name,
+    accept_tls, accept_tls_for_validator, connect_tls, connect_tls_for_validator,
+    exchange_tls_hello, mutual_tls_client_config, mutual_tls_server_config, server_name,
 };
 pub use validator_safety::{
     vote_signing_bytes, PersistedVote, ValidatorSafetyError, ValidatorSafetyStore, VoteStep,
