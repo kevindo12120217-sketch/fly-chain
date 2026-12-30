@@ -373,11 +373,28 @@ mod tests {
     }
 
     #[test]
-    fn wrong_sender_or_chain_cannot_be_signed() {
+    fn wrong_chain_cannot_be_signed() {
         let wallet = UnlockedWallet::generate().unwrap();
         let tx = Transaction {
             chain_id: "other-chain".into(),
             from: wallet.address(),
+            to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
+            nonce: 0,
+            amount: 10,
+            fee: 1,
+        };
+        assert_eq!(
+            wallet.sign_transaction(tx, "fly-test-1"),
+            Err(WalletError::InvalidChainId)
+        );
+    }
+
+    #[test]
+    fn wrong_sender_cannot_be_signed() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let tx = Transaction {
+            chain_id: "fly-test-1".into(),
+            from: "fly1".to_owned() + &"b".repeat(FLY_ADDRESS_HEX_BYTES),
             to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
             nonce: 0,
             amount: 10,
