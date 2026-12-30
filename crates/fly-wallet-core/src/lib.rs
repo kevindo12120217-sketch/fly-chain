@@ -15,7 +15,7 @@ use ed25519_dalek::{Signer, SigningKey};
 use fly_chain_core::{address_from_public_key, SignedTransaction, Transaction};
 use fly_chain_core::auth::signing_bytes;
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const KEYSTORE_VERSION: u32 = 1;
 const KDF_MEMORY_KIB: u32 = 64 * 1024;
@@ -88,7 +88,7 @@ impl UnlockedWallet {
         let mut nonce = [0u8; NONCE_BYTES];
         getrandom::getrandom(&mut salt).map_err(|_| WalletError::RandomnessUnavailable)?;
         getrandom::getrandom(&mut nonce).map_err(|_| WalletError::RandomnessUnavailable)?;
-        let mut key = derive_key(passphrase, &salt)?;
+        let key = derive_key(passphrase, &salt)?;
         let cipher = XChaCha20Poly1305::new_from_slice(&key)
             .map_err(|_| WalletError::EncryptionFailed)?;
         let encrypted = cipher
@@ -97,7 +97,6 @@ impl UnlockedWallet {
                 Payload { msg: &self.seed, aad: KEYSTORE_AAD },
             )
             .map_err(|_| WalletError::EncryptionFailed)?;
-        key.zeroize();
         Ok(EncryptedKeystore {
             version: KEYSTORE_VERSION,
             salt,
@@ -134,21 +133,19 @@ impl EncryptedKeystore {
         if self.ciphertext.len() != SEED_BYTES + 16 {
             return Err(WalletError::InvalidKeystore);
         }
-        let mut key = derive_key(passphrase, &self.salt)?;
+        let key = derive_key(passphrase, &self.salt)?;
         let cipher = XChaCha20Poly1305::new_from_slice(&key)
             .map_err(|_| WalletError::DecryptionFailed)?;
-        let mut plaintext = cipher
+        let plaintext = Zeroizing::new(cipher
             .decrypt(
                 XNonce::from_slice(&self.nonce),
                 Payload { msg: &self.ciphertext, aad: KEYSTORE_AAD },
             )
-            .map_err(|_| WalletError::DecryptionFailed)?;
-        key.zeroize();
+            .map_err(|_| WalletError::DecryptionFailed)?);
         let seed: [u8; SEED_BYTES] = plaintext
             .as_slice()
             .try_into()
             .map_err(|_| WalletError::InvalidKeystore)?;
-        plaintext.zeroize();
         Ok(UnlockedWallet { seed })
     }
 
@@ -184,11 +181,11 @@ fn validate_passphrase(passphrase: &str) -> Result<(), WalletError> {
     Ok(())
 }
 
-fn derive_key(passphrase: &str, salt: &[u8; SALT_BYTES]) -> Result<[u8; 32], WalletError> {
+fn derive_key(passphrase: &str, salt: &[u8; SALT_BYTES]) -> Result<Zeroizing<[u8; 32]>, WalletError> {
     let params = Params::new(KDF_MEMORY_KIB, KDF_ITERATIONS, KDF_LANES, Some(32))
         .map_err(|_| WalletError::KeyDerivationFailed)?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-    let mut key = [0u8; 32];
+    let mut key = Zeroizing::new([0u8; 32]);
     argon2
         .hash_password_into(passphrase.as_bytes(), salt, &mut key)
         .map_err(|_| WalletError::KeyDerivationFailed)?;
