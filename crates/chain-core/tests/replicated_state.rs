@@ -1,7 +1,7 @@
 use ed25519_dalek::{Signer, SigningKey};
 use fly_chain_core::{
-    address_from_public_key, consensus::block_certificate_signing_bytes, AccountState, Chain,
-    CertifiedBlock, LedgerState, SignedBlock, SignedTransaction, Transaction, ValidatorSet,
+    address_from_public_key, consensus::block_certificate_signing_bytes, AccountState,
+    CertifiedBlock, Chain, LedgerState, SignedBlock, SignedTransaction, Transaction, ValidatorSet,
     ValidatorSignature,
 };
 use std::collections::BTreeMap;
@@ -13,7 +13,9 @@ fn independent_replicas_accept_same_certified_block_and_reach_same_state_root() 
         .collect();
     let validators = ValidatorSet::new(
         "fly-replica-test",
-        validator_keys.iter().map(|key| key.verifying_key().to_bytes()),
+        validator_keys
+            .iter()
+            .map(|key| key.verifying_key().to_bytes()),
     )
     .unwrap();
 
@@ -61,10 +63,8 @@ fn independent_replicas_accept_same_certified_block_and_reach_same_state_root() 
         signed_transactions: vec![signed_transaction],
     };
 
-    let certificate_payload = block_certificate_signing_bytes(
-        "fly-replica-test",
-        &signed_block.block.hash(),
-    );
+    let certificate_payload =
+        block_certificate_signing_bytes("fly-replica-test", &signed_block.block.hash());
     let certificates = validator_keys
         .iter()
         .take(3)
