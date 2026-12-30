@@ -11,3 +11,5 @@ path = "src/lib.rs"
 [dependencies]
 sha2 = "0.10"
 ed25519-dalek = "2"
+serde = { version = "1", features = ["derive"] }
+bincode = "1.3"
