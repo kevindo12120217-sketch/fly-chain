@@ -13,6 +13,7 @@ pub mod peer_manager;
 pub mod stablecoin;
 pub mod tcp_transport;
 pub mod storage;
+pub mod sync;
 pub mod token;
 
 pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, SignedTransaction};
@@ -23,6 +24,7 @@ pub use p2p::{PeerMessage, P2pError};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
 pub use tcp_transport::{handshake as tcp_handshake, read_message as read_tcp_message, write_message as write_tcp_message, TcpTransportError};
 pub use storage::{PersistentChain, StorageError};
+pub use sync::{sync_once, SyncError};
 
 use std::collections::BTreeMap;
 
