@@ -70,3 +70,33 @@ Node operators and wallet clients should support signed incident notifications o
 The current FLY CHAIN repository contains a basic account ledger, a minimal in-memory custom-token registry, and an in-memory FLYUSD prototype. These are not yet connected into one production state machine. The token registry has owner-controlled minting and holder burn, but no incident IDs, asset pause/quarantine, evidence verification, threshold recovery approvals, durable audit log, or safe recovery mint. The FLYUSD pause authority is a prototype guardian boundary, not a production multisignature system. There is no production alerting service or integrated mobile-wallet notification pipeline.
 
 Therefore, this specification must not be represented as an already functioning automatic hack-recovery system.
+
+
+## 8. Zero-trust authority model (recommended)
+
+The 4-of-7 threshold is a proposed policy, not a current implementation. Before mainnet, the seven signers must be held by genuinely independent operators with separate infrastructure, separate hardware-backed/offline keys, and documented key-ceremony procedures. Seven keys controlled by one organization or stored on one server are not independent.
+
+Use distinct authority sets:
+- **Monitoring:** may submit signed evidence and open a provisional incident only.
+- **Containment guardians:** may approve a short, scoped pause under a threshold policy; cannot burn or mint.
+- **Incident reviewers:** verify evidence and affected balances; cannot execute recovery.
+- **Recovery council:** approves exact burn/reissue proposals with a threshold signature; cannot alter validator membership or its own threshold.
+- **Protocol governance:** handles policy changes through a separate, slower process and public notice.
+
+A recovery proposal must commit to the chain ID, incident ID, asset ID, exact amount, source/tainted balance references, destination claim, claim nonce, expiry height, and policy version. Every signer must sign the same canonical proposal hash. Reject duplicate, expired, wrong-chain, wrong-asset, replayed, or policy-version-mismatched approvals. The execution path must verify the threshold certificate on-chain; a web dashboard or API response is never authorization.
+
+No emergency mechanism can override transaction authentication or mint authority. Emergency pause must be narrowly scoped, time-limited, and unable to redirect user funds. Burn and recovery issuance are separate operations and must not share a hot key. Require independent review and a delay for irreversible execution; publish the exact proposal before execution where operationally safe.
+
+## 9. Adversarial scenarios to test before activation
+
+- One administrator account or one signer key is compromised: no irreversible action is possible.
+- Monitoring provider is compromised or emits fabricated alerts: it can at most open a provisional incident.
+- Fewer than the threshold number of recovery signers collude: no recovery execution.
+- A signer submits an approval for a different amount, destination, chain, asset, or incident: proposal-hash verification rejects it.
+- A claim is replayed or submitted twice: the incident/claim nonce registry rejects the second attempt.
+- A victim's original wallet key is compromised: replacement is sent only to a separately verified safe destination.
+- A false positive is reported: no burn occurs without verification and threshold approval; freeze has an appeal and expiry path.
+- The recovery amount would exceed the asset cap: execution fails closed and requires a separate public governance change.
+- External-chain assets are involved: FLY CHAIN does not claim it can freeze or burn assets on a chain it does not control.
+
+A successful test suite is not a security audit. Mainnet activation requires independent review of implementation, signer operations, incident response, and legal obligations.
