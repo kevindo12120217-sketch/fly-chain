@@ -4,7 +4,7 @@
 //! persistent storage, block execution, smart contracts, or consensus.
 //! Do not use it for real assets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type TokenAmount = u128;
 
@@ -31,14 +31,49 @@ pub enum TokenError {
     SupplyCapExceeded,
     InsufficientBalance,
     ArithmeticOverflow,
+    TokenFrozen,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TokenRegistry {
     pub tokens: BTreeMap<String, TokenDefinition>,
+    frozen_tokens: BTreeSet<String>,
 }
 
 impl TokenRegistry {
+    /// Freeze or unfreeze a token using its configured owner authority.
+    /// In production, caller must be derived from verified consensus transaction auth.
+    pub fn set_frozen(
+        &mut self,
+        token_id: &str,
+        caller: &str,
+        frozen: bool,
+    ) -> Result<(), TokenError> {
+        self.ensure_not_frozen(token_id)?;
+        let token = self.tokens.get(token_id).ok_or(TokenError::UnknownToken)?;
+        if token.owner != caller {
+            return Err(TokenError::Unauthorized);
+        }
+        if frozen {
+            self.frozen_tokens.insert(token_id.to_string());
+        } else {
+            self.frozen_tokens.remove(token_id);
+        }
+        Ok(())
+    }
+
+    pub fn is_frozen(&self, token_id: &str) -> bool {
+        self.frozen_tokens.contains(token_id)
+    }
+
+    fn ensure_not_frozen(&self, token_id: &str) -> Result<(), TokenError> {
+        if self.is_frozen(token_id) {
+            Err(TokenError::TokenFrozen)
+        } else {
+            Ok(())
+        }
+    }
+
     /// Register a token with a fixed maximum supply and owner-controlled mint authority.
     /// Creation starts with zero supply; minting is a separate explicit operation.
     pub fn create_token(
@@ -129,6 +164,7 @@ impl TokenRegistry {
         if amount == 0 {
             return Err(TokenError::ZeroAmount);
         }
+        self.ensure_not_frozen(token_id)?;
         let token = self.tokens.get(token_id).ok_or(TokenError::UnknownToken)?;
         let sender_balance = token.balances.get(sender).copied().unwrap_or(0);
         if sender_balance < amount {
@@ -163,6 +199,7 @@ impl TokenRegistry {
         if amount == 0 {
             return Err(TokenError::ZeroAmount);
         }
+        self.ensure_not_frozen(token_id)?;
         let token = self.tokens.get(token_id).ok_or(TokenError::UnknownToken)?;
         let balance = token.balances.get(holder).copied().unwrap_or(0);
         if balance < amount {
@@ -246,6 +283,27 @@ mod tests {
         assert_eq!(r.tokens["token-1"].total_supply, 75);
         assert_eq!(r.tokens["token-1"].balances["alice"], 75);
     }
+    #[test]
+    fn frozen_token_blocks_mint_transfer_and_burn_until_owner_unfreezes() {
+        let mut r = registry();
+        r.mint("token-1", "alice", "alice", 100).unwrap();
+        r.set_frozen("token-1", "alice", true).unwrap();
+        assert!(r.is_frozen("token-1"));
+        assert_eq!(r.mint("token-1", "alice", "bob", 1), Err(TokenError::TokenFrozen));
+        assert_eq!(r.transfer("token-1", "alice", "bob", 1), Err(TokenError::TokenFrozen));
+        assert_eq!(r.burn("token-1", "alice", 1), Err(TokenError::TokenFrozen));
+        assert_eq!(r.tokens["token-1"].balances["alice"], 100);
+        r.set_frozen("token-1", "alice", false).unwrap();
+        r.transfer("token-1", "alice", "bob", 1).unwrap();
+    }
+
+    #[test]
+    fn only_owner_can_freeze_or_unfreeze_token() {
+        let mut r = registry();
+        assert_eq!(r.set_frozen("token-1", "mallory", true), Err(TokenError::Unauthorized));
+        assert!(!r.is_frozen("token-1"));
+    }
+
     #[test]
     fn decimals_above_limit_rejected() {
         let mut r = TokenRegistry::default();
