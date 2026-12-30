@@ -183,7 +183,10 @@ pub fn open_shared_store(
 }
 
 /// Convenience helper for configuring socket read/write timeouts before TLS.
-pub fn configure_peer_socket(socket: &TcpStream, timeout: Duration) -> Result<(), NodeRuntimeError> {
+pub fn configure_peer_socket(
+    socket: &TcpStream,
+    timeout: Duration,
+) -> Result<(), NodeRuntimeError> {
     socket.set_read_timeout(Some(timeout))?;
     socket.set_write_timeout(Some(timeout))?;
     Ok(())
