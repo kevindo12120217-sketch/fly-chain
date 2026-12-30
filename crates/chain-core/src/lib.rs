@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod block;
+pub mod stablecoin;
 pub mod token;
 
 pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, SignedTransaction};
