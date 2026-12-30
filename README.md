@@ -43,6 +43,23 @@ Independent privacy-first blockchain research and development project for the Fl
 5. Run a public testnet and obtain independent security reviews.
 6. Only then consider mainnet, legal review, and public distribution.
 
+## Current executable prototype
+
+The Rust core now includes an early hash-linked block/execution prototype in `crates/chain-core/src/block.rs`:
+
+- versioned, length-prefixed block encoding hashed with SHA-256;
+- sequential block-height, parent-hash, chain-ID, and nondecreasing-timestamp checks;
+- atomic application of all transactions in a block (the whole block is rejected if one transaction fails);
+- unit tests for deterministic hashes, transaction tampering, parent/height/chain checks, timestamp regression, and atomic rejection.
+
+Run locally with:
+
+```sh
+cargo test --workspace --all-targets
+```
+
+**Important limitations:** this is not a live peer-to-peer blockchain. It does not yet verify transaction signatures, implement consensus/finality, persist blocks, enforce production genesis/supply rules, or provide shielded transactions. SHA-256 block linking alone does not make a chain secure. Do not use this prototype for real funds.
+
 ## Important
 
 Privacy is not a promise of perfect anonymity or untraceability. Endpoint security, network metadata, exchanges, counterparties, and user behavior can reveal information. An exchange controls its own customer records and identity checks; FLY cannot erase or override those records. Never send private keys, seed phrases, passwords, or API tokens to contributors. Never use this prototype to custody real funds.
