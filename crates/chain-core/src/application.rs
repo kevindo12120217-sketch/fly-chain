@@ -8,6 +8,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 #[cfg(unix)]
@@ -19,13 +20,13 @@ use serde::{Deserialize, Serialize};
 const MAGIC: &[u8; 8] = b"FLYAPP01";
 const FORMAT_VERSION: u32 = 1;
 const MAX_STATE_BYTES: u64 = 64 * 1024 * 1024;
+static STATE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Create/truncate application state files with owner-only permissions.
-/// Existing files are tightened as well; non-Unix deployments must enforce
-/// equivalent filesystem ACLs outside this crate.
+/// Create a new owner-only temporary state file without following symlinks.
+/// Non-Unix deployments must enforce equivalent filesystem ACLs externally.
 fn open_private_state_file(path: &Path) -> Result<File, AppError> {
     let mut options = OpenOptions::new();
-    options.create(true).truncate(true).write(true);
+    options.create_new(true).write(true);
     #[cfg(unix)]
     options.mode(0o600);
     let file = options
@@ -346,7 +347,11 @@ impl DeterministicApplication {
                 fs::create_dir_all(parent).map_err(|e| AppError::Io(e.to_string()))?;
             }
         }
-        let temp = self.path.with_extension("app-tmp");
+        let temp_id = STATE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp = self.path.with_extension(format!(
+            "app-tmp-{}-{temp_id}",
+            std::process::id()
+        ));
         let mut file: File = open_private_state_file(&temp)?;
         file.write_all(MAGIC)
             .and_then(|_| file.write_all(&payload))
