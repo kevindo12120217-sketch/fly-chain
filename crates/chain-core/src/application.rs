@@ -348,10 +348,9 @@ impl DeterministicApplication {
             }
         }
         let temp_id = STATE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let temp = self.path.with_extension(format!(
-            "app-tmp-{}-{temp_id}",
-            std::process::id()
-        ));
+        let temp = self
+            .path
+            .with_extension(format!("app-tmp-{}-{temp_id}", std::process::id()));
         let mut file: File = open_private_state_file(&temp)?;
         file.write_all(MAGIC)
             .and_then(|_| file.write_all(&payload))
