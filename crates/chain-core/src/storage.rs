@@ -9,12 +9,14 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use crate::{BlockError, CertifiedBlock, Chain, LedgerState, ValidatorSet};
 
 const MAGIC: &[u8; 9] = b"FLYSTORE3";
 const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
+static STORE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct PersistedSnapshot {
@@ -184,12 +186,18 @@ impl PersistentChain {
             }
         }
 
-        let temp_path = self.path.with_extension("flytmp");
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temp_path)?;
+        let temp_id = STORE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_path = self
+            .path
+            .with_extension(format!("flytmp-{}-{temp_id}", std::process::id()));
+        let mut options = OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file: File = options.open(&temp_path)?;
         file.write_all(MAGIC)?;
         file.write_all(&payload)?;
         file.sync_all()?;
