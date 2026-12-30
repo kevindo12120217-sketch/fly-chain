@@ -157,6 +157,30 @@ impl LedgerState {
         *self = next;
         Ok(())
     }
+    /// Computes a deterministic commitment to this ledger snapshot.
+    ///
+    /// This is a state fingerprint for tooling and future block state-root
+    /// integration; current block headers do not yet commit to this value.
+    pub fn state_root(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"FLY_LEDGER_STATE_V1");
+        bytes.extend_from_slice(&(self.chain_id.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(self.chain_id.as_bytes());
+        bytes.extend_from_slice(&self.fee_pool.to_le_bytes());
+        bytes.extend_from_slice(&(self.accounts.len() as u64).to_le_bytes());
+
+        for (address, account) in &self.accounts {
+            bytes.extend_from_slice(&(address.len() as u64).to_le_bytes());
+            bytes.extend_from_slice(address.as_bytes());
+            bytes.extend_from_slice(&account.balance.to_le_bytes());
+            bytes.extend_from_slice(&account.nonce.to_le_bytes());
+        }
+
+        Sha256::digest(&bytes).into()
+    }
+
 }
 
 #[cfg(test)]
@@ -182,6 +206,42 @@ mod tests {
             amount,
             fee,
         }
+    }
+
+    #[test]
+    fn ledger_state_root_is_deterministic_and_order_independent() {
+        let mut first = LedgerState::new("fly-test-1");
+        first.accounts.insert("bob".into(), AccountState { balance: 20, nonce: 3 });
+        first.accounts.insert("alice".into(), AccountState { balance: 10, nonce: 2 });
+
+        let mut second = LedgerState::new("fly-test-1");
+        second.accounts.insert("alice".into(), AccountState { balance: 10, nonce: 2 });
+        second.accounts.insert("bob".into(), AccountState { balance: 20, nonce: 3 });
+
+        assert_eq!(first.state_root(), second.state_root());
+        assert_eq!(first.state_root(), first.state_root());
+    }
+
+    #[test]
+    fn ledger_state_root_changes_when_any_committed_field_changes() {
+        let original = funded();
+        let root = original.state_root();
+
+        let mut changed_balance = original.clone();
+        changed_balance.accounts.get_mut("alice").unwrap().balance += 1;
+        assert_ne!(root, changed_balance.state_root());
+
+        let mut changed_nonce = original.clone();
+        changed_nonce.accounts.get_mut("alice").unwrap().nonce += 1;
+        assert_ne!(root, changed_nonce.state_root());
+
+        let mut changed_fee_pool = original.clone();
+        changed_fee_pool.fee_pool += 1;
+        assert_ne!(root, changed_fee_pool.state_root());
+
+        let mut changed_chain = original;
+        changed_chain.chain_id = "another-chain".into();
+        assert_ne!(root, changed_chain.state_root());
     }
 
     #[test]
