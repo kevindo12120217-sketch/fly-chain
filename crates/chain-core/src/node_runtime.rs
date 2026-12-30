@@ -329,7 +329,8 @@ pub fn sync_once_from_tls_peer(
 /// Configuration for a trusted outbound synchronization seed.
 #[derive(Clone)]
 pub struct BackgroundSyncConfig {
-    pub address: String,
+    /// Ordered seed endpoints. The worker tries each endpoint on every retry.
+    pub addresses: Vec<String>,
     pub server_name: String,
     pub expected_peer_leaf_sha256: [u8; 32],
     pub tls_config: Arc<ClientConfig>,
@@ -370,7 +371,8 @@ impl Drop for BackgroundSyncHandle {
 pub fn spawn_background_sync(
     config: BackgroundSyncConfig,
 ) -> Result<BackgroundSyncHandle, NodeRuntimeError> {
-    if config.address.is_empty()
+    if config.addresses.is_empty()
+        || config.addresses.iter().any(|address| address.trim().is_empty())
         || config.chain_id.is_empty()
         || config.batch_limit == 0
         || config.batch_limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16
@@ -387,24 +389,34 @@ pub fn spawn_background_sync(
         .spawn(move || {
             while !worker_stop.load(Ordering::Acquire) {
                 let mut made_progress = false;
-                if let Ok(socket) = connect_with_timeout(&config.address, Duration::from_secs(5)) {
-                    if let Ok(name) = crate::server_name(&config.server_name) {
-                        if let Ok(count) = sync_once_from_tls_peer(
-                            socket,
-                            Arc::clone(&config.tls_config),
-                            name,
-                            config.expected_peer_leaf_sha256,
-                            &config.chain_id,
-                            Arc::clone(&config.store),
-                            &config.validators,
-                            config.batch_limit,
-                        ) {
-                            made_progress = count > 0;
-                            if made_progress {
-                                continue;
-                            }
+                for address in &config.addresses {
+                    if worker_stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let Ok(socket) = connect_with_timeout(address, Duration::from_secs(5)) else {
+                        continue;
+                    };
+                    let Ok(name) = crate::server_name(&config.server_name) else {
+                        break;
+                    };
+                    if let Ok(count) = sync_once_from_tls_peer(
+                        socket,
+                        Arc::clone(&config.tls_config),
+                        name,
+                        config.expected_peer_leaf_sha256,
+                        &config.chain_id,
+                        Arc::clone(&config.store),
+                        &config.validators,
+                        config.batch_limit,
+                    ) {
+                        if count > 0 {
+                            made_progress = true;
+                            break;
                         }
                     }
+                }
+                if made_progress {
+                    continue;
                 }
                 if !made_progress {
                     let mut remaining = config.retry_interval;
