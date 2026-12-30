@@ -418,13 +418,11 @@ pub fn spawn_background_sync(
                 if made_progress {
                     continue;
                 }
-                if !made_progress {
-                    let mut remaining = config.retry_interval;
-                    while !remaining.is_zero() && !worker_stop.load(Ordering::Acquire) {
-                        let slice = remaining.min(Duration::from_millis(100));
-                        thread::sleep(slice);
-                        remaining = remaining.saturating_sub(slice);
-                    }
+                let mut remaining = config.retry_interval;
+                while !remaining.is_zero() && !worker_stop.load(Ordering::Acquire) {
+                    let slice = remaining.min(Duration::from_millis(100));
+                    thread::sleep(slice);
+                    remaining = remaining.saturating_sub(slice);
                 }
             }
         })
