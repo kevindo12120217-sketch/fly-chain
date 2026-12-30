@@ -36,11 +36,21 @@ pub enum TokenError {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TokenRegistry {
-    pub tokens: BTreeMap<String, TokenDefinition>,
+    tokens: BTreeMap<String, TokenDefinition>,
     frozen_tokens: BTreeSet<String>,
 }
 
 impl TokenRegistry {
+    /// Return a read-only token definition. Mutations must go through guarded registry methods.
+    pub fn get_token(&self, token_id: &str) -> Option<&TokenDefinition> {
+        self.tokens.get(token_id)
+    }
+
+    /// Iterate over token definitions without exposing mutable registry access.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &TokenDefinition)> {
+        self.tokens.iter().map(|(id, token)| (id.as_str(), token))
+    }
+
     /// Freeze or unfreeze a token using its configured owner authority.
     /// In production, caller must be derived from verified consensus transaction auth.
     pub fn set_frozen(
