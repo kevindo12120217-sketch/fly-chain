@@ -3,6 +3,8 @@
 //! This module does NOT verify signatures, encode canonical transactions,
 //! hash state, produce blocks, or run consensus. Never use for real assets.
 
+pub mod token;
+
 use std::collections::BTreeMap;
 
 pub type BlockHeight = u64;
