@@ -113,10 +113,15 @@ impl LedgerState {
         if sender.nonce != tx.nonce {
             return Err(TransactionError::IncorrectNonce);
         }
-        let total_cost = tx
-            .amount
-            .checked_add(tx.fee)
-            .ok_or(TransactionError::ArithmeticOverflow)?;
+        // A self-transfer does not credit another account or consume the
+        // transfer amount; only its fee reduces the sender's balance.
+        let total_cost = if tx.from == tx.to {
+            tx.fee
+        } else {
+            tx.amount
+                .checked_add(tx.fee)
+                .ok_or(TransactionError::ArithmeticOverflow)?
+        };
         if sender.balance < total_cost {
             return Err(TransactionError::InsufficientFunds);
         }
@@ -338,6 +343,23 @@ mod tests {
         assert_eq!(s.accounts["alice"].balance, 97);
         assert_eq!(s.accounts["alice"].nonce, 1);
     }
+    #[test]
+    fn self_transfer_only_requires_fee_balance() {
+        let mut s = LedgerState::new("fly-test-1");
+        s.accounts.insert(
+            "alice".into(),
+            AccountState {
+                balance: 3,
+                nonce: 0,
+            },
+        );
+        s.apply_transaction(&tx("alice", "alice", 100, 3, 0))
+            .unwrap();
+        assert_eq!(s.accounts["alice"].balance, 0);
+        assert_eq!(s.accounts["alice"].nonce, 1);
+        assert_eq!(s.fee_pool, 3);
+    }
+
     #[test]
     fn zero_amount_rejected() {
         let mut s = funded();
