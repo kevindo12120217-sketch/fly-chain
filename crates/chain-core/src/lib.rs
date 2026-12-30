@@ -4,6 +4,7 @@
 //! block execution, but no wallet key management, peer networking, consensus,
 //! persistent storage, or privacy proofs. Never use for real assets.
 
+pub mod application;
 pub mod auth;
 pub mod block;
 pub mod consensus;
@@ -19,6 +20,7 @@ pub mod tls_transport;
 pub mod token;
 pub mod validator_safety;
 
+pub use application::{AppError, DeterministicApplication, TxExecutionResult, MAX_PROPOSAL_TRANSACTIONS};
 pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, SignedTransaction};
 pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
