@@ -749,7 +749,7 @@ mod council_tests {
     }
 }
 
-const RECOVERY_STORE_MAGIC: &[u8; 9] = b"FLYRECV1";
+const RECOVERY_STORE_MAGIC: &[u8; 8] = b"FLYRECV1";
 const MAX_RECOVERY_STORE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Durable single-process wrapper. Each mutation is applied to a clone, written
