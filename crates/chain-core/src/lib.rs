@@ -9,6 +9,7 @@ pub mod block;
 pub mod consensus;
 pub mod mempool;
 pub mod p2p;
+pub mod peer_manager;
 pub mod stablecoin;
 pub mod tcp_transport;
 pub mod storage;
@@ -19,6 +20,7 @@ pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
 pub use mempool::{Mempool, MempoolError};
 pub use p2p::{PeerMessage, P2pError};
+pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
 pub use tcp_transport::{handshake as tcp_handshake, read_message as read_tcp_message, write_message as write_tcp_message, TcpTransportError};
 pub use storage::{PersistentChain, StorageError};
 
