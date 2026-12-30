@@ -230,7 +230,10 @@ mod tests {
         let mut s = state();
         assert!(s.is_paused());
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
-        assert_eq!(s.mint("issuer", "alice", 1), Err(StablecoinError::AssetPaused));
+        assert_eq!(
+            s.mint("issuer", "alice", 1),
+            Err(StablecoinError::AssetPaused)
+        );
         assert_eq!(s.total_supply(), 0);
     }
 
