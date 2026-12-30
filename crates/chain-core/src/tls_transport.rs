@@ -55,6 +55,38 @@ pub fn mutual_tls_server_config(
         .map_err(|error| format!("invalid server identity: {error}"))
 }
 
+
+/// Establish a TLS client session on an already-connected TCP socket.
+/// The TLS handshake completes before this function returns.
+pub fn connect_tls(
+    mut socket: std::net::TcpStream,
+    config: Arc<ClientConfig>,
+    name: ServerName<'static>,
+) -> Result<rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>, String> {
+    let mut connection = rustls::ClientConnection::new(config, name)
+        .map_err(|error| format!("TLS client setup failed: {error}"))?;
+    while connection.is_handshaking() {
+        connection.complete_io(&mut socket)
+            .map_err(|error| format!("TLS client handshake failed: {error}"))?;
+    }
+    Ok(rustls::StreamOwned::new(connection, socket))
+}
+
+/// Accept a mutual-TLS session on an accepted TCP socket.
+/// The server rejects clients without a certificate trusted by its config.
+pub fn accept_tls(
+    mut socket: std::net::TcpStream,
+    config: Arc<ServerConfig>,
+) -> Result<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>, String> {
+    let mut connection = rustls::ServerConnection::new(config)
+        .map_err(|error| format!("TLS server setup failed: {error}"))?;
+    while connection.is_handshaking() {
+        connection.complete_io(&mut socket)
+            .map_err(|error| format!("TLS server handshake failed: {error}"))?;
+    }
+    Ok(rustls::StreamOwned::new(connection, socket))
+}
+
 /// Parse a DNS server name for use with rustls client connections.
 pub fn server_name(name: &str) -> Result<ServerName<'static>, String> {
     ServerName::try_from(name.to_owned()).map_err(|_| "invalid TLS server name".into())
