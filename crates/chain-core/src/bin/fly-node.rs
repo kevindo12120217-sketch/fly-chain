@@ -115,7 +115,10 @@ fn run() -> Result<(), String> {
     let listener = TcpListener::bind(listen)
         .map_err(|error| format!("cannot bind P2P listener at {listen}: {error}"))?;
 
-    let _sync_worker = if let Some(peer_addresses) = values.get("sync-peers").or_else(|| values.get("sync-peer")) {
+    let _sync_worker = if let Some(peer_addresses) = values
+        .get("sync-peers")
+        .or_else(|| values.get("sync-peer"))
+    {
         let peer_name = required(&values, "peer-server-name")?;
         let peer_ca = read_certificates(required(&values, "peer-ca")?)?;
         let client_chain = read_certificates(required(&values, "client-cert")?)?;
