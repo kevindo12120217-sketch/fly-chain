@@ -3,13 +3,23 @@
 //! Starts a serving-only P2P node. It verifies/replays the local certified
 //! chain store before listening. It does not run block production or BFT rounds.
 
-use std::{env, net::TcpListener, process, sync::Arc, time::Duration};
+use std::{
+    env,
+    net::TcpListener,
+    process,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 
 use fly_chain_core::{
-    mutual_tls_client_config, mutual_tls_server_config, open_shared_store, run_tls_p2p_listener,
-    spawn_background_sync, BackgroundSyncConfig, LedgerState, ValidatorSet,
+    mutual_tls_client_config, mutual_tls_server_config, open_shared_store,
+    run_tls_p2p_listener_until, spawn_background_sync, BackgroundSyncConfig, LedgerState,
+    ValidatorSet,
 };
 
 fn usage() {
@@ -172,8 +182,32 @@ fn run() -> Result<(), String> {
         }
     );
 
-    run_tls_p2p_listener(listener, tls_config, chain_id, node_id, pins, store)
-        .map_err(|error| format!("node listener stopped: {error:?}"))
+    let stop = Arc::new(AtomicBool::new(false));
+    let signal_stop = Arc::clone(&stop);
+    ctrlc::set_handler(move || signal_stop.store(true, Ordering::Release))
+        .map_err(|error| format!("cannot install shutdown signal handler: {error}"))?;
+
+    let listener_result = run_tls_p2p_listener_until(
+        listener,
+        tls_config,
+        chain_id,
+        node_id,
+        pins,
+        store,
+        Arc::clone(&stop),
+    )
+    .map_err(|error| format!("node listener stopped: {error:?}"));
+
+    // Always stop and join the outbound worker, even if the listener exits
+    // with an error. The worker's socket timeouts bound shutdown latency.
+    let sync_result = if let Some(worker) = _sync_worker {
+        worker
+            .shutdown()
+            .map_err(|error| format!("background sync shutdown failed: {error:?}"))
+    } else {
+        Ok(())
+    };
+    listener_result.and(sync_result)
 }
 
 fn main() {
