@@ -31,6 +31,21 @@ fn restrict_file_permissions(_file: &File) -> Result<(), ValidatorSafetyError> {
     Ok(())
 }
 
+fn open_private_file(path: &Path, truncate: bool) -> Result<File, ValidatorSafetyError> {
+    let mut options = OpenOptions::new();
+    options.create(true).read(true).write(true).truncate(truncate);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+    restrict_file_permissions(&file)?;
+    Ok(file)
+}
+
 const MAGIC: &[u8; 8] = b"FLYSAFE1";
 const FORMAT_VERSION: u32 = 1;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -96,13 +111,7 @@ impl ValidatorSafetyStore {
         let path = path.as_ref().to_path_buf();
         let chain_id = chain_id.into();
         let lock_path = path.with_extension("safelock");
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .open(&lock_path)
-            .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
-        restrict_file_permissions(&lock_file)?;
+        let lock_file = open_private_file(&lock_path, false)?;
         lock_file.try_lock_exclusive().map_err(|error| {
             if error.kind() == std::io::ErrorKind::WouldBlock {
                 ValidatorSafetyError::AlreadyLocked
@@ -265,13 +274,7 @@ impl ValidatorSafetyStore {
             }
         }
         let temp_path = self.path.with_extension("safetmp");
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temp_path)
-            .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
-        restrict_file_permissions(&file)?;
+        let mut file = open_private_file(&temp_path, true)?;
         file.write_all(MAGIC)
             .and_then(|_| file.write_all(&payload))
             .and_then(|_| file.sync_all())
