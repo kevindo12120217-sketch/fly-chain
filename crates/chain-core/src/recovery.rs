@@ -1011,6 +1011,31 @@ mod persistent_tests {
     }
 
     #[test]
+    fn close_and_reject_transitions_survive_restart() {
+        let path = temp_path();
+        {
+            let mut store = PersistentRecoveryRegistry::open(&path).unwrap();
+            store.open_incident("close-me".into(), "FLY".into(), 1, [1; 32]).unwrap();
+            store.record_containment("close-me", "asset:FLY".into(), [2; 32]).unwrap();
+            store.record_verification("close-me", [3; 32]).unwrap();
+            store.close_incident("close-me", [4; 32]).unwrap();
+
+            store.open_incident("reject-me".into(), "FLY".into(), 2, [5; 32]).unwrap();
+            store.reject_incident("reject-me", [6; 32]).unwrap();
+        }
+        let reopened = PersistentRecoveryRegistry::open(&path).unwrap();
+        assert_eq!(
+            reopened.registry().incident("close-me").unwrap().status,
+            IncidentStatus::Closed
+        );
+        assert_eq!(
+            reopened.registry().incident("reject-me").unwrap().status,
+            IncidentStatus::Rejected
+        );
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn corrupted_recovery_store_is_rejected() {
         let path = temp_path();
         fs::write(&path, b"not-a-recovery-store").unwrap();
