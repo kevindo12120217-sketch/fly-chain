@@ -87,11 +87,11 @@ pub fn run_tls_p2p_listener(
                 let node = local_node_id.clone();
                 let pins = trusted_peer_leaf_sha256.clone();
                 let shared = Arc::clone(&store);
-                thread::Builder::new()
+                let spawn_result = thread::Builder::new()
                     .name("fly-p2p-peer".into())
                     .spawn(move || {
                         let _guard = PeerConnectionGuard;
-                        let _ = serve_peer(socket, config, &chain, &node, &pins, shared);
+                        let _ = serve_peer(socket, config, &chain, &pins, shared);
                     });
                 if let Err(error) = spawn_result {
                     ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
@@ -108,7 +108,6 @@ fn serve_peer(
     socket: TcpStream,
     tls_config: Arc<ServerConfig>,
     chain_id: &str,
-    local_node_id: &str,
     trusted_peer_leaf_sha256: &[[u8; 32]],
     store: SharedStore,
 ) -> Result<(), NodeRuntimeError> {
