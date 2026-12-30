@@ -130,3 +130,16 @@ Interoperability is deferred. First deliver a privacy-preserving core protocol a
 The existing Rust account ledger and token registry are educational prototypes. They expose account balances and transaction endpoints and are not privacy-preserving. They must not be used as the basis for a privacy mainnet. They will be retained only as historical learning material until a reviewed shielded state machine replaces them.
 
 No shielded transaction protocol, zero-knowledge proof verifier, privacy wallet, consensus network, explorer, or mainnet has been implemented.
+
+
+## Mandatory privacy-by-default policy
+
+All ordinary customer-to-customer transfers must use the shielded transaction path. The default public interface must not expose customer wallet balances, wallet transaction histories, sender/recipient relationships, or transfer amounts. The public explorer must not provide address-based transaction-history or wallet-balance lookup for shielded activity.
+
+The customer's own FLY Wallet may display their balance and history by locally decrypting wallet data with keys controlled by that customer. A node or explorer must not be able to decrypt that data merely from a public address.
+
+This policy does not mean the network can skip validation. Validators must verify authorization, nullifier uniqueness, value conservation, fee rules, issuance limits, and consensus correctness. Public chain data may include block height, timestamps, validator health, and aggregate statistics, provided these do not disclose customer-level payment details.
+
+Avoid optional transparent transfers in the initial customer payment product. Any future transparent mode, bridge, exchange integration, merchant reporting, or selective disclosure feature must clearly explain what information is revealed and require explicit user action where appropriate.
+
+Network metadata is a separate risk: peers or remote RPC providers may observe IP addresses, connection timing, and transaction submission metadata. The protocol and wallet must document and mitigate these risks; cryptographic shielding alone does not hide them.
