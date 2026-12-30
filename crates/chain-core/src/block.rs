@@ -314,6 +314,15 @@ mod tests {
     }
 
     #[test]
+    fn block_hash_commits_to_state_root() {
+        let chain = funded_chain();
+        let first = next_block(&chain, vec![payment(0)]);
+        let mut second = first.clone();
+        second.header.state_root[0] ^= 1;
+        assert_ne!(first.hash(), second.hash());
+    }
+
+    #[test]
     fn block_hash_commits_to_transaction_contents() {
         let chain = funded_chain();
         let first = next_block(&chain, vec![payment(0)]);
