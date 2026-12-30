@@ -6,9 +6,11 @@
 //! must be provisioned out of band by the operator.
 
 use std::{
-    io::{Read, Write},
     net::{TcpListener, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
     thread,
     time::Duration,
 };
@@ -35,7 +37,18 @@ impl From<std::io::Error> for NodeRuntimeError {
     }
 }
 
-type SharedStore = Arc<Mutex<PersistentChain>>;
+pub type SharedStore = Arc<Mutex<PersistentChain>>;
+
+const MAX_CONCURRENT_PEERS: usize = 64;
+static ACTIVE_PEERS: AtomicUsize = AtomicUsize::new(0);
+
+struct PeerConnectionGuard;
+
+impl Drop for PeerConnectionGuard {
+    fn drop(&mut self) {
+        ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// Runs a blocking listener. Each accepted connection is handled on a bounded
 /// OS thread; callers should firewall the listening address and cap inbound
@@ -60,6 +73,15 @@ pub fn run_tls_p2p_listener(
     for incoming in listener.incoming() {
         match incoming {
             Ok(socket) => {
+                if ACTIVE_PEERS
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                        (active < MAX_CONCURRENT_PEERS).then_some(active + 1)
+                    })
+                    .is_err()
+                {
+                    drop(socket);
+                    continue;
+                }
                 let config = Arc::clone(&tls_config);
                 let chain = chain_id.clone();
                 let node = local_node_id.clone();
@@ -68,9 +90,13 @@ pub fn run_tls_p2p_listener(
                 thread::Builder::new()
                     .name("fly-p2p-peer".into())
                     .spawn(move || {
+                        let _guard = PeerConnectionGuard;
                         let _ = serve_peer(socket, config, &chain, &node, &pins, shared);
-                    })
-                    .map_err(|error| NodeRuntimeError::Io(error.to_string()))?;
+                    });
+                if let Err(error) = spawn_result {
+                    ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
+                    return Err(NodeRuntimeError::Io(error.to_string()));
+                }
             }
             Err(error) => return Err(NodeRuntimeError::Io(error.to_string())),
         }
