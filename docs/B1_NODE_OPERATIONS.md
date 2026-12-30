@@ -18,8 +18,8 @@ mainnet deployment guide.
 - Checks chain ID, protocol version, response bounds, contiguous block heights,
   transaction signatures, validator certificates, and local tip stability
   before committing a received batch.
-- Uses bounded peer counts, socket timeouts, and a stoppable listener/sync
-  worker API.
+- Uses bounded peer counts, socket timeouts, OS interrupt/termination signal
+  handling, peer-handler draining, and a stoppable/joined sync worker.
 
 ## CLI
 
@@ -79,10 +79,10 @@ when seeds have distinct identities. Do not disable certificate verification.
   accept transaction submission, or implement a mempool RPC.
 - Seed failover is ordered and sequential, not peer discovery, quorum-based
   source selection, or Byzantine peer scoring.
-- The current CLI does not yet wire operating-system shutdown signals into the
-  stoppable listener/sync APIs. The library APIs can be stopped by their caller.
-- Accepted peer handler threads are detached; shutdown does not yet drain and
-  join every active peer handler.
+- Shutdown is graceful for normal Ctrl-C/termination handling: the listener
+  stops accepting, drains admitted peer handlers, then the CLI joins the
+  outbound sync worker. A forced process kill or machine failure cannot run
+  this cleanup path.
 - A certificate pin authenticates a TLS key, not the validator's consensus
   authority by itself. Keep the pin-to-validator registry authoritative.
 - Local filesystem snapshots are not rollback-resistant. A copied or restored
