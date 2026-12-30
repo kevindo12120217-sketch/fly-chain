@@ -346,7 +346,6 @@ mod tests {
     }
 }
 
-
 /// Proposed recovery authorization. All fields are included in the signed payload.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecoveryProposal {
@@ -451,11 +450,14 @@ impl RecoveryCouncil {
             if !seen.insert(approval.signer_address.as_str()) {
                 return Err(RecoveryError::InvalidTransition);
             }
-            let key = self.members.get(&approval.signer_address)
+            let key = self
+                .members
+                .get(&approval.signer_address)
                 .ok_or(RecoveryError::InvalidTransition)?;
-            let verifying_key = VerifyingKey::from_bytes(key)
-                .map_err(|_| RecoveryError::InvalidTransition)?;
-            verifying_key.verify_strict(&message, &Signature::from_bytes(&approval.signature))
+            let verifying_key =
+                VerifyingKey::from_bytes(key).map_err(|_| RecoveryError::InvalidTransition)?;
+            verifying_key
+                .verify_strict(&message, &Signature::from_bytes(&approval.signature))
                 .map_err(|_| RecoveryError::InvalidTransition)?;
         }
         if seen.len() < Self::THRESHOLD {
@@ -471,7 +473,9 @@ mod council_tests {
     use ed25519_dalek::{Signer, SigningKey};
 
     fn council_keys() -> Vec<SigningKey> {
-        (11u8..=17).map(|n| SigningKey::from_bytes(&[n; 32])).collect()
+        (11u8..=17)
+            .map(|n| SigningKey::from_bytes(&[n; 32]))
+            .collect()
     }
 
     fn proposal() -> RecoveryProposal {
@@ -487,34 +491,46 @@ mod council_tests {
         }
     }
 
-    fn approvals(keys: &[SigningKey], proposal: &RecoveryProposal, count: usize)
-        -> Vec<RecoveryCouncilSignature>
-    {
+    fn approvals(
+        keys: &[SigningKey],
+        proposal: &RecoveryProposal,
+        count: usize,
+    ) -> Vec<RecoveryCouncilSignature> {
         let message = proposal.signing_bytes().unwrap();
-        keys.iter().take(count).map(|key| {
-            let public = key.verifying_key().to_bytes();
-            RecoveryCouncilSignature {
-                signer_address: crate::address_from_public_key(&public),
-                signature: key.sign(&message).to_bytes(),
-            }
-        }).collect()
+        keys.iter()
+            .take(count)
+            .map(|key| {
+                let public = key.verifying_key().to_bytes();
+                RecoveryCouncilSignature {
+                    signer_address: crate::address_from_public_key(&public),
+                    signature: key.sign(&message).to_bytes(),
+                }
+            })
+            .collect()
     }
 
     #[test]
     fn four_independent_valid_signatures_authorize_exact_proposal() {
         let keys = council_keys();
         let council = RecoveryCouncil::new(
-            "fly-test-1", keys.iter().map(|k| k.verifying_key().to_bytes())
-        ).unwrap();
-        assert_eq!(council.verify(&proposal(), &approvals(&keys, &proposal(), 4), 50, 1), Ok(()));
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        )
+        .unwrap();
+        assert_eq!(
+            council.verify(&proposal(), &approvals(&keys, &proposal(), 4), 50, 1),
+            Ok(())
+        );
     }
 
     #[test]
     fn fewer_than_four_signatures_are_rejected() {
         let keys = council_keys();
         let council = RecoveryCouncil::new(
-            "fly-test-1", keys.iter().map(|k| k.verifying_key().to_bytes())
-        ).unwrap();
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        )
+        .unwrap();
         assert_eq!(
             council.verify(&proposal(), &approvals(&keys, &proposal(), 3), 50, 1),
             Err(RecoveryError::InvalidTransition)
@@ -525,44 +541,64 @@ mod council_tests {
     fn signatures_cannot_be_reused_for_changed_amount_or_destination() {
         let keys = council_keys();
         let council = RecoveryCouncil::new(
-            "fly-test-1", keys.iter().map(|k| k.verifying_key().to_bytes())
-        ).unwrap();
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        )
+        .unwrap();
         let signatures = approvals(&keys, &proposal(), 4);
         let mut changed = proposal();
         changed.amount += 1;
-        assert_eq!(council.verify(&changed, &signatures, 50, 1),
-            Err(RecoveryError::InvalidTransition));
+        assert_eq!(
+            council.verify(&changed, &signatures, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
         let mut changed_destination = proposal();
         changed_destination.destination = "attacker".into();
-        assert_eq!(council.verify(&changed_destination, &signatures, 50, 1),
-            Err(RecoveryError::InvalidTransition));
+        assert_eq!(
+            council.verify(&changed_destination, &signatures, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
     }
 
     #[test]
     fn expired_wrong_chain_and_wrong_policy_are_rejected() {
         let keys = council_keys();
         let council = RecoveryCouncil::new(
-            "fly-test-1", keys.iter().map(|k| k.verifying_key().to_bytes())
-        ).unwrap();
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        )
+        .unwrap();
         let p = proposal();
         let sigs = approvals(&keys, &p, 4);
-        assert_eq!(council.verify(&p, &sigs, 101, 1), Err(RecoveryError::InvalidTransition));
-        assert_eq!(council.verify(&p, &sigs, 50, 2), Err(RecoveryError::InvalidTransition));
+        assert_eq!(
+            council.verify(&p, &sigs, 101, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
+        assert_eq!(
+            council.verify(&p, &sigs, 50, 2),
+            Err(RecoveryError::InvalidTransition)
+        );
         let mut wrong_chain = p.clone();
         wrong_chain.chain_id = "other-chain".into();
-        assert_eq!(council.verify(&wrong_chain, &sigs, 50, 1),
-            Err(RecoveryError::InvalidTransition));
+        assert_eq!(
+            council.verify(&wrong_chain, &sigs, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
     }
 
     #[test]
     fn duplicate_signer_is_rejected() {
         let keys = council_keys();
         let council = RecoveryCouncil::new(
-            "fly-test-1", keys.iter().map(|k| k.verifying_key().to_bytes())
-        ).unwrap();
+            "fly-test-1",
+            keys.iter().map(|k| k.verifying_key().to_bytes()),
+        )
+        .unwrap();
         let mut sigs = approvals(&keys, &proposal(), 4);
         sigs[1] = sigs[0].clone();
-        assert_eq!(council.verify(&proposal(), &sigs, 50, 1),
-            Err(RecoveryError::InvalidTransition));
+        assert_eq!(
+            council.verify(&proposal(), &sigs, 50, 1),
+            Err(RecoveryError::InvalidTransition)
+        );
     }
 }

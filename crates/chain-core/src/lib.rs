@@ -23,8 +23,11 @@ pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
 pub use mempool::{Mempool, MempoolError};
 pub use p2p::{P2pError, PeerMessage};
-pub use recovery::{Incident, IncidentStatus, RecoveryCouncil, RecoveryCouncilSignature, RecoveryError, RecoveryEvent, RecoveryEventKind, RecoveryProposal, RecoveryRegistry};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
+pub use recovery::{
+    Incident, IncidentStatus, RecoveryCouncil, RecoveryCouncilSignature, RecoveryError,
+    RecoveryEvent, RecoveryEventKind, RecoveryProposal, RecoveryRegistry,
+};
 pub use recovery::{
     Incident, IncidentStatus, RecoveryError, RecoveryEvent, RecoveryEventKind, RecoveryRegistry,
 };
