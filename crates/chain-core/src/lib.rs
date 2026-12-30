@@ -1,29 +1,72 @@
-//! Minimal, deterministic core types for the FLY CHAIN prototype.
+//! Deterministic state-transition prototype for FLY CHAIN.
 //!
-//! This crate is intentionally small. It does not implement networking,
-//! cryptography, transaction verification, block production, or consensus.
+//! This module does NOT verify signatures, encode canonical transactions,
+//! hash state, produce blocks, or run consensus. Never use for real assets.
 
-/// A block height in the chain.
+use std::collections::BTreeMap;
+
 pub type BlockHeight = u64;
-
-/// Amounts are represented in the smallest FLY unit.
-/// Decimal precision is intentionally not selected yet.
 pub type Amount = u128;
 
-/// A minimal account state placeholder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AccountState {
-    /// Balance in the smallest FLY unit.
-    pub balance: Amount,
-    /// Next transaction nonce expected from this account.
-    pub nonce: u64,
+pub struct AccountState { pub balance: Amount, pub nonce: u64 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockHeader { pub height: BlockHeight, pub parent_hash: [u8; 32], pub timestamp_unix_ms: u64 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Transaction { pub chain_id: String, pub from: String, pub to: String, pub nonce: u64, pub amount: Amount, pub fee: Amount }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LedgerState { pub chain_id: String, pub accounts: BTreeMap<String, AccountState>, pub fee_pool: Amount }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TransactionError { WrongChain, EmptyAddress, ZeroAmount, UnknownSender, IncorrectNonce, InsufficientFunds, ArithmeticOverflow }
+
+impl LedgerState {
+    pub fn new(chain_id: impl Into<String>) -> Self { Self { chain_id: chain_id.into(), accounts: BTreeMap::new(), fee_pool: 0 } }
+
+    /// Applies basic state rules atomically. This does not authenticate the transaction.
+    pub fn apply_transaction(&mut self, tx: &Transaction) -> Result<(), TransactionError> {
+        if tx.chain_id != self.chain_id { return Err(TransactionError::WrongChain); }
+        if tx.from.is_empty() || tx.to.is_empty() { return Err(TransactionError::EmptyAddress); }
+        if tx.amount == 0 { return Err(TransactionError::ZeroAmount); }
+        let sender = self.accounts.get(&tx.from).ok_or(TransactionError::UnknownSender)?;
+        if sender.nonce != tx.nonce { return Err(TransactionError::IncorrectNonce); }
+        let total_cost = tx.amount.checked_add(tx.fee).ok_or(TransactionError::ArithmeticOverflow)?;
+        if sender.balance < total_cost { return Err(TransactionError::InsufficientFunds); }
+        let next_nonce = sender.nonce.checked_add(1).ok_or(TransactionError::ArithmeticOverflow)?;
+        let next_fee_pool = self.fee_pool.checked_add(tx.fee).ok_or(TransactionError::ArithmeticOverflow)?;
+        let mut next = self.clone();
+        next.fee_pool = next_fee_pool;
+        if tx.from == tx.to {
+            let account = next.accounts.get_mut(&tx.from).ok_or(TransactionError::UnknownSender)?;
+            account.balance = account.balance.checked_sub(tx.fee).ok_or(TransactionError::ArithmeticOverflow)?;
+            account.nonce = next_nonce;
+        } else {
+            let new_sender_balance = sender.balance - total_cost;
+            let receiver_balance = next.accounts.get(&tx.to).map(|a| a.balance).unwrap_or(0);
+            let new_receiver_balance = receiver_balance.checked_add(tx.amount).ok_or(TransactionError::ArithmeticOverflow)?;
+            let receiver_nonce = next.accounts.get(&tx.to).map(|a| a.nonce).unwrap_or(0);
+            next.accounts.insert(tx.from.clone(), AccountState { balance: new_sender_balance, nonce: next_nonce });
+            next.accounts.insert(tx.to.clone(), AccountState { balance: new_receiver_balance, nonce: receiver_nonce });
+        }
+        *self = next;
+        Ok(())
+    }
 }
 
-/// A minimal block header placeholder. Consensus and hashing rules
-/// must be specified before this can be used on a network.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BlockHeader {
-    pub height: BlockHeight,
-    pub parent_hash: [u8; 32],
-    pub timestamp_unix_ms: u64,
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn funded() -> LedgerState { let mut s = LedgerState::new("fly-test-1"); s.accounts.insert("alice".into(), AccountState { balance: 100, nonce: 0 }); s }
+    fn tx(from: &str, to: &str, amount: Amount, fee: Amount, nonce: u64) -> Transaction { Transaction { chain_id: "fly-test-1".into(), from: from.into(), to: to.into(), nonce, amount, fee } }
+
+    #[test] fn transfer_and_fee() { let mut s=funded(); s.apply_transaction(&tx("alice","bob",30,2,0)).unwrap(); assert_eq!(s.accounts["alice"].balance,68); assert_eq!(s.accounts["bob"].balance,30); assert_eq!(s.fee_pool,2); }
+    #[test] fn wrong_chain_is_atomic() { let mut s=funded(); let before=s.clone(); let mut t=tx("alice","bob",10,1,0); t.chain_id="wrong".into(); assert_eq!(s.apply_transaction(&t),Err(TransactionError::WrongChain)); assert_eq!(s,before); }
+    #[test] fn replayed_nonce_rejected() { let mut s=funded(); s.apply_transaction(&tx("alice","bob",10,1,0)).unwrap(); let before=s.clone(); assert_eq!(s.apply_transaction(&tx("alice","bob",10,1,0)),Err(TransactionError::IncorrectNonce)); assert_eq!(s,before); }
+    #[test] fn insufficient_funds_is_atomic() { let mut s=funded(); let before=s.clone(); assert_eq!(s.apply_transaction(&tx("alice","bob",100,1,0)),Err(TransactionError::InsufficientFunds)); assert_eq!(s,before); }
+    #[test] fn receiver_overflow_is_atomic() { let mut s=funded(); s.accounts.insert("bob".into(),AccountState{balance:Amount::MAX,nonce:0}); let before=s.clone(); assert_eq!(s.apply_transaction(&tx("alice","bob",1,0,0)),Err(TransactionError::ArithmeticOverflow)); assert_eq!(s,before); }
+    #[test] fn self_transfer_deducts_fee_only() { let mut s=funded(); s.apply_transaction(&tx("alice","alice",20,3,0)).unwrap(); assert_eq!(s.accounts["alice"].balance,97); assert_eq!(s.accounts["alice"].nonce,1); }
+    #[test] fn zero_amount_rejected() { let mut s=funded(); assert_eq!(s.apply_transaction(&tx("alice","bob",0,0,0)),Err(TransactionError::ZeroAmount)); }
 }
