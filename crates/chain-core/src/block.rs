@@ -201,10 +201,7 @@ impl Chain {
     /// Internal execution helper for already authenticated transactions.
     /// Not exposed as a public commit API; production callers must use the
     /// certified-block path below.
-    fn append_signed_block(
-        &mut self,
-        signed_block: SignedBlock,
-    ) -> Result<BlockHash, BlockError> {
+    fn append_signed_block(&mut self, signed_block: SignedBlock) -> Result<BlockHash, BlockError> {
         if signed_block.block.transactions.len() > MAX_TRANSACTIONS_PER_BLOCK {
             return Err(BlockError::TooManyTransactions);
         }
