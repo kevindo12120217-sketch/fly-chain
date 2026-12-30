@@ -8,7 +8,7 @@ Prepare Flysmartglobal for a future FLY payment option without putting traveler 
 
 ## Recommended service boundary
 
-The future website should call a dedicated backend service, not connect directly to a blockchain from browser code:
+The future website at `https://flysmartglobalword.com` should call a dedicated backend service, not connect directly to a blockchain from browser code:
 
 ```text
 Flysmartglobal website
@@ -103,4 +103,4 @@ It is not yet connected to an HTTP server, database, FLY node, live chain adapte
 5. Add booking integration, refund/reconciliation workflows, operational monitoring, and incident response.
 6. Complete security review, jurisdiction-specific legal review, supplier/payment-provider agreements, and production readiness approval.
 
-Until every gate is satisfied, show no live FLY checkout option on Flysmartglobal. A disabled "Coming later" UI may be considered separately, but must not suggest payments are currently accepted.
+The intended website domain is `https://flysmartglobalword.com` (purchased through Namecheap); the website is not yet complete or deployed. Until every gate is satisfied, show no live FLY checkout option on Flysmartglobal. A disabled "Coming later" UI may be considered separately, but must not suggest payments are currently accepted.
