@@ -7,7 +7,7 @@
 
 use sha2::{Digest, Sha256};
 
-use crate::{AuthenticationError, BlockHeight, LedgerState, SignedBlock, Transaction, TransactionError};
+use crate::{AuthenticationError, BlockHeight, CertifiedBlock, ConsensusError, LedgerState, SignedBlock, Transaction, TransactionError, ValidatorSet};
 
 pub type BlockHash = [u8; 32];
 
@@ -96,6 +96,7 @@ pub enum BlockError {
     TimestampRegression,
     InvalidTransaction(TransactionError),
     InvalidAuthentication(AuthenticationError),
+    InvalidConsensus(ConsensusError),
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +140,20 @@ impl Chain {
             .verify(&self.state.chain_id)
             .map_err(BlockError::InvalidAuthentication)?;
         self.append_block(signed_block.block)
+    }
+
+    /// Verifies a >2/3 validator certificate and all transaction signatures
+    /// before applying a block. The validator set is static and supplied by the
+    /// caller; this method does not implement networking or a full BFT protocol.
+    pub fn append_certified_block(
+        &mut self,
+        certified: CertifiedBlock,
+        validators: &ValidatorSet,
+    ) -> Result<BlockHash, BlockError> {
+        certified
+            .verify(&self.state.chain_id, validators)
+            .map_err(BlockError::InvalidConsensus)?;
+        self.append_signed_block(certified.signed_block)
     }
 
     /// Validates and applies a block atomically. No state is committed if any
