@@ -919,7 +919,6 @@ impl PersistentRecoveryRegistry {
         Ok(hash)
     }
 
-    
     /// Persistently closes an incident after the registry's transition checks.
     pub fn close_incident(
         &mut self,
@@ -1015,12 +1014,18 @@ mod persistent_tests {
         let path = temp_path();
         {
             let mut store = PersistentRecoveryRegistry::open(&path).unwrap();
-            store.open_incident("close-me".into(), "FLY".into(), 1, [1; 32]).unwrap();
-            store.record_containment("close-me", "asset:FLY".into(), [2; 32]).unwrap();
+            store
+                .open_incident("close-me".into(), "FLY".into(), 1, [1; 32])
+                .unwrap();
+            store
+                .record_containment("close-me", "asset:FLY".into(), [2; 32])
+                .unwrap();
             store.record_verification("close-me", [3; 32]).unwrap();
             store.close_incident("close-me", [4; 32]).unwrap();
 
-            store.open_incident("reject-me".into(), "FLY".into(), 2, [5; 32]).unwrap();
+            store
+                .open_incident("reject-me".into(), "FLY".into(), 2, [5; 32])
+                .unwrap();
             store.reject_incident("reject-me", [6; 32]).unwrap();
         }
         let reopened = PersistentRecoveryRegistry::open(&path).unwrap();
