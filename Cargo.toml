@@ -3,4 +3,5 @@ resolver = "2"
 members = [
     "crates/chain-core",
     "crates/chain-adapters",
+    "crates/merchant-payments",
 ]
