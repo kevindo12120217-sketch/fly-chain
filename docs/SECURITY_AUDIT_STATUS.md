@@ -16,6 +16,10 @@ The GitHub Actions workflow `.github/workflows/rust.yml` currently runs:
 
 A green workflow means only that these configured checks passed for that commit. It does not prove absence of vulnerabilities.
 
+## Dependency audit findings (2026-12-30)
+
+The first RustSec run completed with exit status 0 but reported 10 allowed warnings: nine advisories against `heapless 0.7.17` (RUSTSEC-2026-0574 through RUSTSEC-2026-0582, including unsoundness reports) and one unmaintained `atomic-polyfill 1.0.3` (RUSTSEC-2023-0089). The dependency trace identified `postcard 1.2.0` as the path to `heapless 0.7.17`. The workspace manifests were changed to disable Postcard default features while retaining `alloc`, because this code only uses alloc-backed serialization and does not need the optional heapless integration. A follow-up CI run is required to confirm the advisories disappear; until that run completes, treat these findings as open.
+
 ## Current review scope
 
 - Chain transaction authentication and deterministic state transitions.
