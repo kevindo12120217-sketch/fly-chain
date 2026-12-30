@@ -1,0 +1,282 @@
+//! Crash-conscious local persistence for certified FLY CHAIN blocks.
+//!
+//! The store replays and re-verifies every transaction signature and validator
+//! certificate on open. The validator set is supplied by the caller and must
+//! match the set used when the chain was written. This is a single-process
+//! snapshot store, not a distributed database or a complete node implementation.
+
+use std::{
+    fs::{self, File, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use bincode::Options;
+
+use crate::{CertifiedBlock, Chain, BlockError, LedgerState, ValidatorSet};
+
+const MAGIC: &[u8; 9] = b"FLYSTORE1";
+const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct PersistedSnapshot {
+    format_version: u32,
+    genesis_state: LedgerState,
+    certified_blocks: Vec<CertifiedBlock>,
+}
+
+#[derive(Debug)]
+pub enum StorageError {
+    Io(std::io::Error),
+    InvalidMagic,
+    UnsupportedVersion(u32),
+    StoreTooLarge,
+    Encoding(String),
+    GenesisMismatch,
+    InvalidBlock(BlockError),
+}
+
+impl From<std::io::Error> for StorageError {
+    fn from(value: std::io::Error) -> Self { Self::Io(value) }
+}
+
+pub struct PersistentChain {
+    path: PathBuf,
+    genesis_state: LedgerState,
+    chain: Chain,
+    certified_blocks: Vec<CertifiedBlock>,
+}
+
+impl PersistentChain {
+    /// Opens an existing store and fully replays it, or creates a new genesis store.
+    pub fn open(
+        path: impl AsRef<Path>,
+        genesis_state: LedgerState,
+        validators: &ValidatorSet,
+    ) -> Result<Self, StorageError> {
+        let path = path.as_ref().to_path_buf();
+        if !path.exists() {
+            let chain = Chain::from_genesis_state(genesis_state.clone());
+            let store = Self {
+                path,
+                genesis_state,
+                chain,
+                certified_blocks: Vec::new(),
+            };
+            store.persist(&store.certified_blocks)?;
+            return Ok(store);
+        }
+
+        let metadata = fs::metadata(&path)?;
+        if metadata.len() > MAX_STORE_BYTES {
+            return Err(StorageError::StoreTooLarge);
+        }
+        let bytes = fs::read(&path)?;
+        if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
+            return Err(StorageError::InvalidMagic);
+        }
+
+        let snapshot: PersistedSnapshot = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .with_limit(MAX_STORE_BYTES)
+            .deserialize(&bytes[MAGIC.len()..])
+            .map_err(|error| StorageError::Encoding(error.to_string()))?;
+
+        if snapshot.format_version != 1 {
+            return Err(StorageError::UnsupportedVersion(snapshot.format_version));
+        }
+        if snapshot.genesis_state != genesis_state {
+            return Err(StorageError::GenesisMismatch);
+        }
+
+        let mut chain = Chain::from_genesis_state(genesis_state.clone());
+        for certified in &snapshot.certified_blocks {
+            chain
+                .append_certified_block(certified.clone(), validators)
+                .map_err(StorageError::InvalidBlock)?;
+        }
+
+        Ok(Self {
+            path,
+            genesis_state,
+            chain,
+            certified_blocks: snapshot.certified_blocks,
+        })
+    }
+
+    pub fn chain(&self) -> &Chain { &self.chain }
+
+    pub fn height(&self) -> u64 { self.chain.height() }
+
+    pub fn tip_hash(&self) -> crate::BlockHash { self.chain.tip_hash() }
+
+    /// Applies a certified block to a clone, writes and syncs the new snapshot,
+    /// then publishes it in memory. Failed validation or disk writes leave the
+    /// currently visible in-memory chain unchanged.
+    pub fn append_certified_block(
+        &mut self,
+        certified: CertifiedBlock,
+        validators: &ValidatorSet,
+    ) -> Result<crate::BlockHash, StorageError> {
+        let mut next_chain = self.chain.clone();
+        let hash = next_chain
+            .append_certified_block(certified.clone(), validators)
+            .map_err(StorageError::InvalidBlock)?;
+
+        let mut next_blocks = self.certified_blocks.clone();
+        next_blocks.push(certified);
+        self.persist(&next_blocks)?;
+
+        self.chain = next_chain;
+        self.certified_blocks = next_blocks;
+        Ok(hash)
+    }
+
+    fn persist(&self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
+        let snapshot = PersistedSnapshot {
+            format_version: 1,
+            genesis_state: self.genesis_state.clone(),
+            certified_blocks: certified_blocks.to_vec(),
+        };
+        let payload = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .with_limit(MAX_STORE_BYTES)
+            .serialize(&snapshot)
+            .map_err(|error| StorageError::Encoding(error.to_string()))?;
+
+        if payload.len() as u64 + MAGIC.len() as u64 > MAX_STORE_BYTES {
+            return Err(StorageError::StoreTooLarge);
+        }
+
+        if let Some(parent) = self.path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+
+        let temp_path = self.path.with_extension("flytmp");
+        let mut file: File = OpenOptions::new()
+            .create(true)
+            .truncate(true)
+            .write(true)
+            .open(&temp_path)?;
+        file.write_all(MAGIC)?;
+        file.write_all(&payload)?;
+        file.sync_all()?;
+        fs::rename(&temp_path, &self.path)?;
+
+        if let Some(parent) = self.path.parent() {
+            if !parent.as_os_str().is_empty() {
+                if let Ok(directory) = File::open(parent) {
+                    let _ = directory.sync_all();
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+    use std::{collections::BTreeMap, time::{SystemTime, UNIX_EPOCH}};
+
+    use crate::{
+        address_from_public_key, auth::signing_bytes, AccountState, Block,
+        SignedBlock, SignedTransaction, Transaction, ValidatorSet,
+    };
+
+    fn temp_path(label: &str) -> PathBuf {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("fly-chain-{label}-{}-{stamp}.bin", std::process::id()))
+    }
+
+    fn setup() -> (LedgerState, Vec<SigningKey>, ValidatorSet, SigningKey) {
+        let validators: Vec<SigningKey> = (1u8..=4).map(|n| SigningKey::from_bytes(&[n; 32])).collect();
+        let set = ValidatorSet::new("fly-store-test", validators.iter().map(|k| k.verifying_key().to_bytes())).unwrap();
+        let sender_key = SigningKey::from_bytes(&[99u8; 32]);
+        let sender = address_from_public_key(&sender_key.verifying_key().to_bytes());
+        let mut state = LedgerState::new("fly-store-test");
+        state.accounts = BTreeMap::from([(sender, AccountState { balance: 100, nonce: 0 })]);
+        (state, validators, set, sender_key)
+    }
+
+    fn certified(chain: &Chain, validators: &[SigningKey], sender_key: &SigningKey, nonce: u64) -> CertifiedBlock {
+        let sender = address_from_public_key(&sender_key.verifying_key().to_bytes());
+        let tx = Transaction {
+            chain_id: "fly-store-test".into(),
+            from: sender,
+            to: "fly1recipient".into(),
+            nonce,
+            amount: 10,
+            fee: 1,
+        };
+        let signed_tx = SignedTransaction {
+            transaction: tx.clone(),
+            public_key: sender_key.verifying_key().to_bytes(),
+            signature: sender_key.sign(&signing_bytes(&tx)).to_bytes(),
+        };
+        let block = Block::new("fly-store-test", chain.height() + 1, chain.tip_hash(), 1_000 + nonce, vec![tx]);
+        let message = crate::consensus::block_certificate_signing_bytes("fly-store-test", &block.hash());
+        let certificates = validators.iter().take(3).map(|key| crate::ValidatorSignature {
+            validator_address: address_from_public_key(&key.verifying_key().to_bytes()),
+            signature: key.sign(&message).to_bytes(),
+        }).collect();
+        CertifiedBlock {
+            signed_block: SignedBlock { block, signed_transactions: vec![signed_tx] },
+            certificates,
+        }
+    }
+
+    #[test]
+    fn certified_blocks_survive_restart_and_replay() {
+        let path = temp_path("restart");
+        let (genesis, keys, set, sender_key) = setup();
+        {
+            let mut store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+            let block = certified(store.chain(), &keys, &sender_key, 0);
+            store.append_certified_block(block, &set).unwrap();
+            assert_eq!(store.height(), 1);
+        }
+        let reopened = PersistentChain::open(&path, genesis, &set).unwrap();
+        assert_eq!(reopened.height(), 1);
+        assert_eq!(reopened.chain().state().accounts.values().next().unwrap().balance, 89);
+        assert_eq!(reopened.chain().state().accounts["fly1recipient"].balance, 10);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn invalid_certificate_does_not_change_memory_or_disk() {
+        let path = temp_path("atomic");
+        let (genesis, keys, set, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let before = fs::read(&path).unwrap();
+        let mut bad = certified(store.chain(), &keys, &sender_key, 0);
+        bad.certificates.truncate(2);
+        assert!(store.append_certified_block(bad, &set).is_err());
+        assert_eq!(store.height(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn corrupted_store_header_is_rejected() {
+        let path = temp_path("corrupt");
+        let (genesis, _, set, _) = setup();
+        let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        fs::write(&path, b"not a FLY store").unwrap();
+        assert!(matches!(PersistentChain::open(&path, genesis, &set), Err(StorageError::InvalidMagic)));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn a_different_genesis_is_rejected() {
+        let path = temp_path("genesis");
+        let (genesis, _, set, _) = setup();
+        let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let wrong = LedgerState::new("another-chain");
+        assert!(matches!(PersistentChain::open(&path, wrong, &set), Err(StorageError::GenesisMismatch)));
+        let _ = fs::remove_file(path);
+    }
+}
