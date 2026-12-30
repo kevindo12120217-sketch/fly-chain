@@ -1,0 +1,168 @@
+//! Long-running authenticated TLS P2P listener for a FLY CHAIN node.
+//!
+//! This runtime serves peer liveness and bounded certified-block reads.
+//! It deliberately does not produce blocks, run BFT rounds, accept transactions,
+//! or trust peer-advertised heights. Certificate roots and leaf fingerprints
+//! must be provisioned out of band by the operator.
+
+use std::{
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+use rustls::ServerConfig;
+use sha2::{Digest, Sha256};
+
+use crate::{
+    exchange_tls_hello, tls_transport::accept_tls, CertifiedBlock, LedgerState, PeerMessage,
+    PersistentChain, ValidatorSet,
+};
+
+#[derive(Debug)]
+pub enum NodeRuntimeError {
+    Io(String),
+    Tls(String),
+    Protocol(String),
+    StorePoisoned,
+}
+
+impl From<std::io::Error> for NodeRuntimeError {
+    fn from(value: std::io::Error) -> Self {
+        Self::Io(value.to_string())
+    }
+}
+
+type SharedStore = Arc<Mutex<PersistentChain>>;
+
+/// Runs a blocking listener. Each accepted connection is handled on a bounded
+/// OS thread; callers should firewall the listening address and cap inbound
+/// connections at the deployment layer until a managed async runtime is added.
+pub fn run_tls_p2p_listener(
+    listener: TcpListener,
+    tls_config: Arc<ServerConfig>,
+    chain_id: String,
+    local_node_id: String,
+    trusted_peer_leaf_sha256: Vec<[u8; 32]>,
+    store: SharedStore,
+) -> Result<(), NodeRuntimeError> {
+    if chain_id.is_empty() || chain_id.len() > crate::p2p::MAX_CHAIN_ID_BYTES {
+        return Err(NodeRuntimeError::Protocol("invalid chain ID".into()));
+    }
+    if local_node_id.is_empty() || trusted_peer_leaf_sha256.is_empty() {
+        return Err(NodeRuntimeError::Protocol(
+            "node identity and trusted peer certificate pins are required".into(),
+        ));
+    }
+
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(socket) => {
+                let config = Arc::clone(&tls_config);
+                let chain = chain_id.clone();
+                let node = local_node_id.clone();
+                let pins = trusted_peer_leaf_sha256.clone();
+                let shared = Arc::clone(&store);
+                thread::Builder::new()
+                    .name("fly-p2p-peer".into())
+                    .spawn(move || {
+                        let _ = serve_peer(socket, config, &chain, &node, &pins, shared);
+                    })
+                    .map_err(|error| NodeRuntimeError::Io(error.to_string()))?;
+            }
+            Err(error) => return Err(NodeRuntimeError::Io(error.to_string())),
+        }
+    }
+    Ok(())
+}
+
+fn serve_peer(
+    socket: TcpStream,
+    tls_config: Arc<ServerConfig>,
+    chain_id: &str,
+    local_node_id: &str,
+    trusted_peer_leaf_sha256: &[[u8; 32]],
+    store: SharedStore,
+) -> Result<(), NodeRuntimeError> {
+    let mut stream = accept_tls(socket, tls_config).map_err(NodeRuntimeError::Tls)?;
+    let certificates = stream
+        .conn
+        .peer_certificates()
+        .ok_or_else(|| NodeRuntimeError::Tls("peer certificate missing".into()))?;
+    let leaf = certificates
+        .first()
+        .ok_or_else(|| NodeRuntimeError::Tls("peer certificate chain empty".into()))?;
+    let fingerprint: [u8; 32] = Sha256::digest(leaf.as_ref()).into();
+    if !trusted_peer_leaf_sha256.contains(&fingerprint) {
+        return Err(NodeRuntimeError::Tls(
+            "peer certificate is not in the trusted validator pin set".into(),
+        ));
+    }
+
+    let (height, tip_hash) = {
+        let guard = store.lock().map_err(|_| NodeRuntimeError::StorePoisoned)?;
+        (guard.height(), guard.tip_hash())
+    };
+    let local_hello = PeerMessage::Hello {
+        protocol_version: crate::p2p::P2P_PROTOCOL_VERSION,
+        chain_id: chain_id.to_owned(),
+        best_height: height,
+        tip_hash,
+    };
+    let remote = exchange_tls_hello(&mut stream, &local_hello, chain_id)
+        .map_err(NodeRuntimeError::Protocol)?;
+    if matches!(remote, PeerMessage::Hello { .. }) {
+        // A successful TLS pin + chain-bound Hello is the admission condition.
+    }
+
+    loop {
+        let request = crate::tcp_transport::read_message_io(&mut stream)
+            .map_err(|error| NodeRuntimeError::Io(format!("peer read failed: {error:?}")))?;
+        match request {
+            PeerMessage::Ping { nonce } => {
+                crate::tcp_transport::write_message_io(
+                    &mut stream,
+                    &PeerMessage::Pong { nonce },
+                )
+                .map_err(|error| NodeRuntimeError::Io(format!("peer write failed: {error:?}")))?;
+            }
+            PeerMessage::GetBlocks { from_height, limit } => {
+                let blocks: Vec<CertifiedBlock> = {
+                    let guard = store.lock().map_err(|_| NodeRuntimeError::StorePoisoned)?;
+                    guard.certified_blocks_from(from_height, limit as usize)
+                };
+                crate::tcp_transport::write_message_io(&mut stream, &PeerMessage::Blocks(blocks))
+                    .map_err(|error| {
+                        NodeRuntimeError::Io(format!("block response failed: {error:?}"))
+                    })?;
+            }
+            // Do not accept remote state mutations or unauthenticated transaction
+            // relays in this initial serving-only node runtime.
+            _ => {
+                return Err(NodeRuntimeError::Protocol(
+                    "unsupported peer request for serving-only node".into(),
+                ));
+            }
+        }
+    }
+}
+
+/// Opens a local persistent store and returns it for sharing with the listener.
+pub fn open_shared_store(
+    path: impl AsRef<std::path::Path>,
+    genesis: LedgerState,
+    validators: &ValidatorSet,
+) -> Result<SharedStore, NodeRuntimeError> {
+    let store = PersistentChain::open(path, genesis, validators)
+        .map_err(|error| NodeRuntimeError::Protocol(format!("store recovery failed: {error:?}")))?;
+    Ok(Arc::new(Mutex::new(store)))
+}
+
+/// Convenience helper for configuring socket read/write timeouts before TLS.
+pub fn configure_peer_socket(socket: &TcpStream, timeout: Duration) -> Result<(), NodeRuntimeError> {
+    socket.set_read_timeout(Some(timeout))?;
+    socket.set_write_timeout(Some(timeout))?;
+    Ok(())
+}
