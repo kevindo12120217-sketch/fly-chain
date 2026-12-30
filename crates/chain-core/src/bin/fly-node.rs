@@ -3,7 +3,9 @@
 //! Starts a serving-only P2P node. It verifies/replays the local certified
 //! chain store before listening. It does not run block production or BFT rounds.
 
-use std::{env, fs::File, io::BufReader, net::TcpListener, process, sync::Arc, time::Duration};
+use std::{env, net::TcpListener, process, sync::Arc, time::Duration};
+
+use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 
 use fly_chain_core::{
     mutual_tls_client_config, mutual_tls_server_config, open_shared_store, run_tls_p2p_listener,
@@ -36,10 +38,9 @@ fn parse_hex32(value: &str, label: &str) -> Result<[u8; 32], String> {
 
 fn read_certificates(
     path: &str,
-) -> Result<Vec<rustls::pki_types::CertificateDer<'static>>, String> {
-    let file = File::open(path)
-        .map_err(|error| format!("cannot open certificate file {path}: {error}"))?;
-    rustls_pemfile::certs(&mut BufReader::new(file))
+) -> Result<Vec<CertificateDer<'static>>, String> {
+    CertificateDer::pem_file_iter(path)
+        .map_err(|error| format!("cannot open certificate file {path}: {error}"))?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| format!("cannot parse certificates in {path}: {error}"))
 }
@@ -89,11 +90,8 @@ fn run() -> Result<(), String> {
 
     let server_chain = read_certificates(required(&values, "tls-cert")?)?;
     let trusted_client_roots = read_certificates(required(&values, "client-ca")?)?;
-    let key_file = File::open(required(&values, "tls-key")?)
-        .map_err(|error| format!("cannot open TLS private key: {error}"))?;
-    let server_key = rustls_pemfile::private_key(&mut BufReader::new(key_file))
-        .map_err(|error| format!("cannot parse TLS private key: {error}"))?
-        .ok_or_else(|| "TLS private key file contains no supported private key".to_string())?;
+    let server_key = PrivateKeyDer::from_pem_file(required(&values, "tls-key")?)
+        .map_err(|error| format!("cannot parse TLS private key: {error}"))?;
     let tls_config = Arc::new(
         mutual_tls_server_config(trusted_client_roots, server_chain, server_key)
             .map_err(|error| format!("invalid TLS server configuration: {error}"))?,
@@ -123,11 +121,8 @@ fn run() -> Result<(), String> {
         let peer_name = required(&values, "peer-server-name")?;
         let peer_ca = read_certificates(required(&values, "peer-ca")?)?;
         let client_chain = read_certificates(required(&values, "client-cert")?)?;
-        let client_key_file = File::open(required(&values, "client-key")?)
-            .map_err(|error| format!("cannot open outbound TLS client key: {error}"))?;
-        let client_key = rustls_pemfile::private_key(&mut BufReader::new(client_key_file))
-            .map_err(|error| format!("cannot parse outbound TLS client key: {error}"))?
-            .ok_or_else(|| "outbound TLS client key file contains no supported key".to_string())?;
+        let client_key = PrivateKeyDer::from_pem_file(required(&values, "client-key")?)
+            .map_err(|error| format!("cannot parse outbound TLS client key: {error}"))?;
         let client_tls = Arc::new(
             mutual_tls_client_config(peer_ca, client_chain, client_key)
                 .map_err(|error| format!("invalid outbound TLS client configuration: {error}"))?,
