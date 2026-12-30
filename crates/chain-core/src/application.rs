@@ -146,7 +146,8 @@ impl DeterministicApplication {
         transactions: &[Vec<u8>],
         max_bytes: usize,
     ) -> Result<([u8; 32], Vec<TxExecutionResult>), AppError> {
-        if self.pending.is_some() { return Err(AppError::NoPendingFinalize); }\n        if height != self.height.checked_add(1).ok_or(AppError::HeightMismatch)? {
+        if self.pending.is_some() { return Err(AppError::NoPendingFinalize); }
+        if height != self.height.checked_add(1).ok_or(AppError::HeightMismatch)? {
             return Err(AppError::HeightMismatch);
         }
         if transactions.len() > MAX_PROPOSAL_TRANSACTIONS {
