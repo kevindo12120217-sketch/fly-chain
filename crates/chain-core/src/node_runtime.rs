@@ -83,6 +83,11 @@ pub fn run_tls_p2p_listener(
                     drop(socket);
                     continue;
                 }
+                if let Err(error) = configure_peer_socket(&socket, Duration::from_secs(30)) {
+                    drop(socket);
+                    ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
+                    return Err(error);
+                }
                 let config = Arc::clone(&tls_config);
                 let chain = chain_id.clone();
                 let pins = trusted_peer_leaf_sha256.clone();
@@ -153,6 +158,11 @@ fn serve_peer(
                 .map_err(|error| NodeRuntimeError::Io(format!("peer write failed: {error:?}")))?;
             }
             PeerMessage::GetBlocks { from_height, limit } => {
+                if limit == 0 || limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16 {
+                    return Err(NodeRuntimeError::Protocol(
+                        "requested block range exceeds protocol limits".into(),
+                    ));
+                }
                 let blocks: Vec<CertifiedBlock> = {
                     let guard = store.lock().map_err(|_| NodeRuntimeError::StorePoisoned)?;
                     guard.certified_blocks_from(from_height, limit as usize)
@@ -207,6 +217,7 @@ pub fn sync_once_from_tls_peer(
     validators: &ValidatorSet,
     limit: u16,
 ) -> Result<usize, NodeRuntimeError> {
+    configure_peer_socket(&socket, Duration::from_secs(15))?;
     let mut stream = crate::tls_transport::connect_tls_for_validator(
         socket,
         tls_config,
@@ -304,9 +315,32 @@ pub struct BackgroundSyncConfig {
 /// Starts a reconnecting sync worker. The worker fails closed on invalid TLS,
 /// chain ID, malformed batches, or invalid block certificates, then retries
 /// after the configured interval. It never treats a peer height as proof.
+pub struct BackgroundSyncHandle {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    join: Option<thread::JoinHandle<()>>,
+}
+
+impl BackgroundSyncHandle {
+    /// Requests shutdown and waits for the worker to finish its current bounded
+    /// network operation. Socket timeouts bound how long shutdown can take.
+    pub fn shutdown(mut self) -> Result<(), NodeRuntimeError> {
+        self.stop.store(true, Ordering::Release);
+        if let Some(join) = self.join.take() {
+            join.join().map_err(|_| NodeRuntimeError::Sync("background sync worker panicked".into()))?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for BackgroundSyncHandle {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
 pub fn spawn_background_sync(
     config: BackgroundSyncConfig,
-) -> Result<thread::JoinHandle<()>, NodeRuntimeError> {
+) -> Result<BackgroundSyncHandle, NodeRuntimeError> {
     if config.address.is_empty()
         || config.chain_id.is_empty()
         || config.batch_limit == 0
@@ -317,9 +351,11 @@ pub fn spawn_background_sync(
             "invalid background sync configuration".into(),
         ));
     }
-    thread::Builder::new()
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let worker_stop = Arc::clone(&stop);
+    let join = thread::Builder::new()
         .name("fly-background-sync".into())
-        .spawn(move || loop {
+        .spawn(move || while !worker_stop.load(Ordering::Acquire) {
             let mut made_progress = false;
             if let Ok(socket) = connect_with_timeout(&config.address, Duration::from_secs(5)) {
                 if let Ok(name) = crate::server_name(&config.server_name) {
@@ -341,10 +377,19 @@ pub fn spawn_background_sync(
                 }
             }
             if !made_progress {
-                thread::sleep(config.retry_interval);
+                let mut remaining = config.retry_interval;
+                while !remaining.is_zero() && !worker_stop.load(Ordering::Acquire) {
+                    let slice = remaining.min(Duration::from_millis(100));
+                    thread::sleep(slice);
+                    remaining = remaining.saturating_sub(slice);
+                }
             }
         })
-        .map_err(|error| NodeRuntimeError::Io(error.to_string()))
+        .map_err(|error| NodeRuntimeError::Io(error.to_string()))?;
+    Ok(BackgroundSyncHandle {
+        stop,
+        join: Some(join),
+    })
 }
 
 fn connect_with_timeout(address: &str, timeout: Duration) -> Result<TcpStream, NodeRuntimeError> {
