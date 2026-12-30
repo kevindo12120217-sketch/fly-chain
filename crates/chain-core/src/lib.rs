@@ -28,7 +28,7 @@ pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, Signed
 pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
 pub use mempool::{Mempool, MempoolError};
-pub use node_runtime::{open_shared_store, run_tls_p2p_listener, NodeRuntimeError};
+pub use node_runtime::{open_shared_store, run_tls_p2p_listener, NodeRuntimeError, SharedStore};
 pub use p2p::{P2pError, PeerMessage};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
 pub use recovery::{
