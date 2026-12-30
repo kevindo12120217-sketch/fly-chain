@@ -24,7 +24,7 @@ pub use mempool::{Mempool, MempoolError};
 pub use p2p::{PeerMessage, P2pError};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
 pub use tcp_transport::{handshake as tcp_handshake, read_message as read_tcp_message, write_message as write_tcp_message, TcpTransportError};
-pub use tls_transport::{mutual_tls_client_config, mutual_tls_server_config, server_name};
+pub use tls_transport::{accept_tls, connect_tls, mutual_tls_client_config, mutual_tls_server_config, server_name};
 pub use storage::{PersistentChain, StorageError};
 pub use sync::{sync_once, SyncError};
 
