@@ -13,7 +13,7 @@ use std::{
 
 use crate::{BlockError, CertifiedBlock, Chain, LedgerState, ValidatorSet};
 
-const MAGIC: &[u8; 9] = b"FLYSTORE1";
+const MAGIC: &[u8; 9] = b"FLYSTORE2";
 const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -331,6 +331,19 @@ mod tests {
         assert!(store.append_certified_block(bad, &set).is_err());
         assert_eq!(store.height(), 0);
         assert_eq!(fs::read(&path).unwrap(), before);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn legacy_v1_store_header_is_rejected_without_migration() {
+        let path = temp_path("legacy-v1");
+        let (genesis, _, set, _) = setup();
+        fs::write(&path, b"FLYSTORE1legacy-bincode-data").unwrap();
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &set),
+            Err(StorageError::InvalidMagic)
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"FLYSTORE1legacy-bincode-data");
         let _ = fs::remove_file(path);
     }
 
