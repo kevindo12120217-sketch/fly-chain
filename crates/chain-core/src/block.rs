@@ -1,8 +1,9 @@
 //! Hash-linked block and deterministic execution prototype.
 //!
-//! This is NOT a production blockchain: it has no transaction signatures,
-//! peer-to-peer networking, consensus, persistent storage, or privacy proofs.
-//! SHA-256 here provides block identification/linking, not consensus security.
+//! The authenticated append path checks Ed25519 transaction signatures, but
+//! this is NOT a production blockchain: no producer authentication, P2P network,
+//! consensus, persistent storage, or privacy proofs are implemented. SHA-256
+//! block linking alone does not provide consensus security.
 
 use sha2::{Digest, Sha256};
 
