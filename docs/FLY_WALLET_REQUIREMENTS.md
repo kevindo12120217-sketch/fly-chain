@@ -30,3 +30,12 @@ Do not claim that FLY CHAIN can be added to Trust Wallet merely as a custom EVM 
 ## Not implemented
 
 This is a product requirements document, not an app or security certification. No wallet, key management, proof generation, or mainnet connection is currently available.
+
+
+## Customer history and privacy UX
+
+- The wallet shows the customer's own balance and transaction history after local decryption.
+- The app must not publish a public profile page or public wallet-history link by default.
+- Never send a customer's viewing key, spending key, seed phrase, or plaintext transaction history to analytics or crash-reporting services.
+- Do not build a feature that lets other customers search a wallet address and inspect its shielded balance or transaction history.
+- Explain separately what the blockchain hides and what a remote node, internet provider, merchant, or compromised device may still observe.
