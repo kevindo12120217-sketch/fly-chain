@@ -390,14 +390,14 @@ pub fn spawn_background_sync(
                 if let Ok(socket) = connect_with_timeout(&config.address, Duration::from_secs(5)) {
                     if let Ok(name) = crate::server_name(&config.server_name) {
                         if let Ok(count) = sync_once_from_tls_peer(
-                        socket,
-                        Arc::clone(&config.tls_config),
-                        name,
-                        config.expected_peer_leaf_sha256,
-                        &config.chain_id,
-                        Arc::clone(&config.store),
-                        &config.validators,
-                        config.batch_limit,
+                            socket,
+                            Arc::clone(&config.tls_config),
+                            name,
+                            config.expected_peer_leaf_sha256,
+                            &config.chain_id,
+                            Arc::clone(&config.store),
+                            &config.validators,
+                            config.batch_limit,
                         ) {
                             made_progress = count > 0;
                             if made_progress {
