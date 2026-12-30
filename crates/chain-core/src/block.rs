@@ -11,7 +11,7 @@ use crate::{AuthenticationError, BlockHeight, CertifiedBlock, ConsensusError, Le
 
 pub type BlockHash = [u8; 32];
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BlockHeader {
     pub chain_id: String,
     pub height: BlockHeight,
@@ -19,7 +19,7 @@ pub struct BlockHeader {
     pub timestamp_unix_ms: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Block {
     pub header: BlockHeader,
     pub transactions: Vec<Transaction>,
