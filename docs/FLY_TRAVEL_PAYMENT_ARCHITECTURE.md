@@ -4,7 +4,7 @@ Status: product and architecture proposal only. No token, payment gateway, merch
 
 ## Product vision
 
-FLY is intended to become a payment and utility asset for the Flysmartglobal travel ecosystem at `flysmartglobal.pages.dev`. Travelers may eventually acquire FLY, hold it in a self-custody wallet, and use it to pay for supported travel services. The ecosystem may include services such as flights, hotels, tours, transfers, activities, and other travel products only where those services are actually offered and integrated.
+FLY is intended to become a payment and utility asset for the Flysmartglobal travel ecosystem at the future domain `https://flysmartglobalword.com` (purchased by the project owner through Namecheap; the website is not yet complete or deployed). Travelers may eventually acquire FLY, hold it in a self-custody wallet, and use it to pay for supported travel services. The ecosystem may include services such as flights, hotels, tours, transfers, activities, and other travel products only where those services are actually offered and integrated.
 
 The payment experience should be simple: choose a service, see the total price and payment terms, select an available FLY network/payment method, approve the payment in the wallet, and receive a verifiable booking/payment receipt.
 
