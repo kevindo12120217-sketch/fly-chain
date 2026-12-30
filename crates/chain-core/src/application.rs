@@ -435,7 +435,10 @@ mod tests {
         let app = DeterministicApplication::open(&path, genesis.clone()).unwrap();
         let oversized = vec![0u8; MAX_SIGNED_TRANSACTION_BYTES + 1];
         assert_eq!(app.check_tx(&oversized), Err(AppError::TransactionTooLarge));
-        assert!(app.prepare_proposal(&[oversized.clone()], usize::MAX).unwrap().is_empty());
+        assert!(app
+            .prepare_proposal(&[oversized.clone()], usize::MAX)
+            .unwrap()
+            .is_empty());
         assert!(!app.process_proposal(&[oversized.clone()], usize::MAX));
         let mut app = app;
         let (_, results) = app.finalize_block(1, &[oversized], usize::MAX).unwrap();
