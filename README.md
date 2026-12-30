@@ -138,3 +138,11 @@ The core now provides rustls mutual-TLS configuration and connection helpers in 
 A new `fly-wallet-core` crate provides OS-random Ed25519 seed generation, a versioned encrypted keystore (Argon2id + XChaCha20-Poly1305), bounded decoding, zeroization of key buffers, and transaction signing bound to the expected chain ID and wallet sender address. Tests cover keystore creation/unlock, wrong passphrases, tampering, malformed input, and signing restrictions.
 
 **Important:** this is not yet an installable Android/iPhone wallet. Android Keystore, iOS Keychain/Secure Enclave integration, biometric/PIN gating, mnemonic recovery, cold-wallet QR workflow, shielded transaction support, mobile app screens, and independent security review are not implemented. Do not use it to hold real funds. See `docs/FLY_WALLET_SECURITY_IMPLEMENTATION.md` for the precise integration and release gates.
+
+## Ten-chain interoperability
+
+The ten future network targets are Bitcoin, Ethereum, BNB Smart Chain, TRON, Solana, Base, Arbitrum One, Polygon PoS, Sui, and Aptos. They are currently registered as network descriptors only; live adapters, cross-chain transfers, swaps, and bridges are not implemented. See `docs/TEN_CHAIN_INTEROPERABILITY_SECURITY.md` before enabling any route.
+
+## Wallet security review
+
+See `docs/FLY_WALLET_PRELIMINARY_SECURITY_REVIEW.md` for a source-level preliminary review and remaining high/medium risks. The wallet is experimental, has no independent audit, and must not be used for real funds.
