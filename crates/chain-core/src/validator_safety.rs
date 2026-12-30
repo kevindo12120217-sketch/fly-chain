@@ -18,6 +18,19 @@ use serde::{Deserialize, Serialize};
 
 use crate::address_from_public_key;
 
+#[cfg(unix)]
+fn restrict_file_permissions(file: &File) -> Result<(), ValidatorSafetyError> {
+    use std::os::unix::fs::PermissionsExt;
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(|error| ValidatorSafetyError::Io(error.to_string()))
+}
+
+#[cfg(not(unix))]
+fn restrict_file_permissions(_file: &File) -> Result<(), ValidatorSafetyError> {
+    // Platform ACLs must be provisioned and audited by the deployment environment.
+    Ok(())
+}
+
 const MAGIC: &[u8; 8] = b"FLYSAFE1";
 const FORMAT_VERSION: u32 = 1;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -89,6 +102,7 @@ impl ValidatorSafetyStore {
             .write(true)
             .open(&lock_path)
             .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+        restrict_file_permissions(&lock_file)?;
         lock_file.try_lock_exclusive().map_err(|error| {
             if error.kind() == std::io::ErrorKind::WouldBlock {
                 ValidatorSafetyError::AlreadyLocked
@@ -257,6 +271,7 @@ impl ValidatorSafetyStore {
             .write(true)
             .open(&temp_path)
             .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+        restrict_file_permissions(&file)?;
         file.write_all(MAGIC)
             .and_then(|_| file.write_all(&payload))
             .and_then(|_| file.sync_all())
@@ -314,6 +329,23 @@ mod tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("fly-safety-{}-{stamp}.bin", std::process::id()))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn journal_lock_and_snapshot_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = path();
+        let lock_path = path.with_extension("safelock");
+        let key = SigningKey::from_bytes(&[51; 32]);
+        let store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        let journal_mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let lock_mode = fs::metadata(&lock_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(journal_mode, 0o600);
+        assert_eq!(lock_mode, 0o600);
+        drop(store);
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(lock_path);
     }
 
     #[test]
