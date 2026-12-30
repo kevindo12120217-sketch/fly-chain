@@ -132,6 +132,36 @@ impl PersistentChain {
         Ok(hash)
     }
 
+    /// Validates an entire contiguous batch against a cloned chain, persists one
+    /// snapshot, and only then publishes the new chain. A bad block rejects the
+    /// whole batch without changing the current in-memory or on-disk state.
+    pub fn append_certified_blocks(
+        &mut self,
+        certified: Vec<CertifiedBlock>,
+        validators: &ValidatorSet,
+    ) -> Result<Vec<crate::BlockHash>, StorageError> {
+        if certified.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut next_chain = self.chain.clone();
+        let mut hashes = Vec::with_capacity(certified.len());
+        for block in &certified {
+            let hash = next_chain
+                .append_certified_block(block.clone(), validators)
+                .map_err(StorageError::InvalidBlock)?;
+            hashes.push(hash);
+        }
+
+        let mut next_blocks = self.certified_blocks.clone();
+        next_blocks.extend(certified);
+        self.persist(&next_blocks)?;
+
+        self.chain = next_chain;
+        self.certified_blocks = next_blocks;
+        Ok(hashes)
+    }
+
     fn persist(&self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
         let snapshot = PersistedSnapshot {
             format_version: 1,
