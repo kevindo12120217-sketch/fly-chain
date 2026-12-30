@@ -1,0 +1,9 @@
+[package]
+name = "fly-chain-adapters"
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+description = "Read-only multi-chain adapter interfaces and network registry for FLY CHAIN research"
+
+[lib]
+path = "src/lib.rs"
