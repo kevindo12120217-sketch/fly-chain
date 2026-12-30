@@ -166,10 +166,10 @@ mod tests {
     #[test]
     fn rejects_unsupported_frame_version() {
         let mut frame = hello().encode_frame().unwrap();
-        frame[4] = 2;
+        frame[4] = 3;
         assert_eq!(
             PeerMessage::decode_frame(&frame),
-            Err(P2pError::UnsupportedVersion(2))
+            Err(P2pError::UnsupportedVersion(3))
         );
     }
 
