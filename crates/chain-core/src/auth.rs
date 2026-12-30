@@ -22,6 +22,7 @@ pub enum AuthenticationError {
 pub struct SignedTransaction {
     pub transaction: Transaction,
     pub public_key: [u8; 32],
+    #[serde(with = "serde_big_array::BigArray")]
     pub signature: [u8; 64],
 }
 
