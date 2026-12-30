@@ -83,6 +83,60 @@ No mainnet, real-value custody, or exchange integration until protocol selection
 - Blockchain Security Standards Council key management: https://specs.blockchainssc.org/kms/
 - NIST post-quantum transition report: https://nvlpubs.nist.gov/nistpubs/ir/2026/NIST.IR.8547.pdf
 
+
+## 9. Multi-layer authentication and transaction authorization
+
+Authentication is defense in depth, not a single password or one-time code. The wallet must separate account access, device unlock, spending authorization, and recovery.
+
+### Layer A — Account and session access
+- Prefer phishing-resistant passkeys (FIDO2/WebAuthn) for account authentication where an account service exists.
+- Do not use SMS OTP as the sole or primary protection for high-risk access; SIM-swap and phishing risks must be documented.
+- Require rate limits, credential-stuffing detection, session expiry, device/session management, and alerts for new-device sign-ins.
+- Provide a secure way to revoke lost or compromised sessions without exposing wallet recovery secrets.
+
+### Layer B — Device-bound wallet unlock
+- Gate access to local wallet functions using the platform's secure authentication APIs.
+- Bind sensitive key use to hardware-backed key storage and user-presence checks where supported.
+- Biometrics should unlock a device-protected key locally; biometric templates must never be collected by FLY servers.
+- Provide a strong device passcode fallback and safe handling for devices without secure hardware.
+
+### Layer C — Separate transaction confirmation
+- Login must never automatically authorize spending.
+- For every outgoing transfer, show the verified network, recipient, asset, amount, fee, and any warning before signing.
+- Require a fresh user-presence check for signing; display high-risk changes prominently.
+- The signer must validate the transaction data it is about to sign. A compromised interface must not be able to substitute destination or fee silently.
+
+### Layer D — Step-up protection for risky actions
+- Require stronger confirmation for adding a device, changing recovery settings, exporting viewing capabilities, changing security settings, or initiating unusually large/high-risk transfers.
+- Support configurable spending limits, cooldowns, and notifications. These controls must not create an easy denial-of-service path for attackers.
+- Where appropriate, require an independent second device or a multi-signature / threshold authorization policy for treasury and high-value custody. Do not make ordinary users depend on a centralized FLY operator to approve routine self-custody transfers.
+
+### Layer E — Recovery and account-change protection
+- Recovery must not be weaker than normal authentication. Do not allow password reset or email access alone to replace a wallet spending key.
+- Separate wallet recovery from account-login recovery. Make the recovery model explicit before users deposit funds.
+- Provide recovery delay and alerts for sensitive recovery changes, with a carefully designed emergency path.
+- Never ask users to send seed phrases, private keys, or one-time codes to support staff or chat.
+
+### Layer F — Anti-phishing and hostile-app defenses
+- Verify app authenticity and signed updates; warn about unofficial apps and suspicious deep links.
+- Never sign a transaction from an opaque push notification, QR code, clipboard value, or external link without showing and validating its full intent.
+- Protect against overlay/tapjacking and screen-capture risks where platform controls permit, while explaining that compromised devices can still defeat protections.
+- Use clear anti-phishing education and a trusted address/recipient confirmation flow.
+
+### Layer G — Monitoring and response
+- Alert users about new devices, failed sign-in bursts, security-setting changes, recovery attempts, and unusual transaction requests.
+- Apply risk-based rate limits and abuse detection without collecting unnecessary personal data.
+- Maintain incident response, key-compromise, device-loss, and emergency update procedures.
+- Log security events without recording secrets, seed phrases, private keys, or plaintext shielded transaction details.
+
+### Authentication design rules
+- Avoid treating more prompts as automatically more secure. Use risk-based step-up checks while keeping normal self-custody usable.
+- No single FLY server, support agent, email inbox, or SMS number may be able to reset or extract a user's spending key.
+- Do not claim biometric authentication prevents malware or a compromised operating system from misusing an unlocked app.
+- Test authentication bypass, session fixation, phishing, replay, device cloning, recovery abuse, rate-limit bypass, and transaction substitution.
+
+These are requirements only. They are not implemented in the current prototype.
+
 ## Current status
 
 This is a target baseline, not an implementation report. The repository remains an early research scaffold. No production shielded protocol, audited consensus, secure mobile wallet, hardware signer, or deployed FLY network exists yet.
