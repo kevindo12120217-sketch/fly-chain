@@ -12,9 +12,8 @@ use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
 };
 use ed25519_dalek::{Signer, SigningKey};
-use fly_chain_core::{
-    address_from_public_key, signing_bytes, SignedTransaction, Transaction,
-};
+use fly_chain_core::{address_from_public_key, SignedTransaction, Transaction};
+use fly_chain_core::auth::signing_bytes;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
