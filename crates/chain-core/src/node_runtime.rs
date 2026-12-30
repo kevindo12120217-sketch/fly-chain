@@ -287,7 +287,6 @@ pub fn sync_once_from_tls_peer(
     Ok(count)
 }
 
-
 /// Configuration for a trusted outbound synchronization seed.
 #[derive(Clone)]
 pub struct BackgroundSyncConfig {
