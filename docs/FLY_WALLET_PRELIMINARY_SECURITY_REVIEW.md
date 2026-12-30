@@ -8,9 +8,15 @@ Scope: source-level review of `crates/fly-wallet-core` and its current integrati
 - Ed25519 seed generation uses the operating-system randomness API.
 - Keystore encryption uses Argon2id and XChaCha20-Poly1305 with random salt and nonce and authenticated additional data.
 - Keystore decoding has a 4 KiB input bound, a fixed format version, and rejects trailing bytes.
-- Transaction signing checks both expected FLY chain ID and sender address.
+- Transaction signing checks the expected FLY chain ID, sender address, provisional canonical FLY recipient syntax, non-zero amount, and a bounded chain-ID length before producing a signature.
 - Decrypted secret and derived encryption key buffers use zeroizing wrappers to clear on normal Rust drop paths.
 - Unit tests cover encryption/decryption, wrong password, ciphertext tampering, malformed files, and chain/sender binding.
+
+## Follow-up source review (2026-12-30)
+
+The wallet signing boundary was tightened after the initial review: malformed recipient strings, zero-value transfers, and empty/oversized or mismatched chain IDs are rejected before signing. Regression tests cover these cases. The address syntax check follows the repository's current provisional `fly1` + 64 lowercase hexadecimal format; it is not a finalized address standard and must be versioned before production.
+
+These are local input-validation controls only. They do not prove recipient ownership, check the account's current on-chain nonce or balance, prevent a compromised UI from displaying substituted transaction details, or provide hardware-backed key custody.
 
 ## Findings and residual risks
 
