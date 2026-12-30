@@ -3,17 +3,29 @@
 //! Starts a serving-only P2P node. It verifies/replays the local certified
 //! chain store before listening. It does not run block production or BFT rounds.
 
-use std::{env, fs::File, io::BufReader, net::TcpListener, process, sync::Arc};
+use std::{
+    env,
+    fs::File,
+    io::BufReader,
+    net::TcpListener,
+    process,
+    sync::Arc,
+    time::Duration,
+};
 
 use fly_chain_core::{
-    mutual_tls_server_config, open_shared_store, run_tls_p2p_listener, LedgerState, ValidatorSet,
+    mutual_tls_client_config, mutual_tls_server_config, open_shared_store,
+    run_tls_p2p_listener, server_name, spawn_background_sync, BackgroundSyncConfig, LedgerState,
+    ValidatorSet,
 };
 
 fn usage() {
     eprintln!(
         "Usage: fly-node --chain-id ID --node-id ID --store PATH \\\n\
          --validators PUBKEY[,PUBKEY...] --listen HOST:PORT \\\n\
-         --tls-cert FILE --tls-key FILE --client-ca FILE --peer-pins SHA256[,SHA256...]"
+         --tls-cert FILE --tls-key FILE --client-ca FILE --peer-pins SHA256[,SHA256...] \\\n\
+         [--sync-peer HOST:PORT --peer-server-name DNS --peer-ca FILE \\\n\
+         --client-cert FILE --client-key FILE --peer-pin SHA256]"
     );
 }
 
@@ -116,6 +128,39 @@ fn run() -> Result<(), String> {
     let listener = TcpListener::bind(listen)
         .map_err(|error| format!("cannot bind P2P listener at {listen}: {error}"))?;
 
+    let _sync_worker = if let Some(peer_address) = values.get("sync-peer") {
+        let peer_name = required(&values, "peer-server-name")?;
+        let peer_ca = read_certificates(required(&values, "peer-ca")?)?;
+        let client_chain = read_certificates(required(&values, "client-cert")?)?;
+        let client_key_file = File::open(required(&values, "client-key")?)
+            .map_err(|error| format!("cannot open outbound TLS client key: {error}"))?;
+        let client_key = rustls_pemfile::private_key(&mut BufReader::new(client_key_file))
+            .map_err(|error| format!("cannot parse outbound TLS client key: {error}"))?
+            .ok_or_else(|| "outbound TLS client key file contains no supported key".to_string())?;
+        let client_tls = Arc::new(
+            mutual_tls_client_config(peer_ca, client_chain, client_key)
+                .map_err(|error| format!("invalid outbound TLS client configuration: {error}"))?,
+        );
+        let peer_pin = parse_hex32(required(&values, "peer-pin")?, "peer certificate SHA-256 pin")?;
+        let name = server_name(peer_name).map_err(|error| format!("invalid peer server name: {error}"))?;
+        Some(
+            spawn_background_sync(BackgroundSyncConfig {
+                address: peer_address.clone(),
+                server_name: peer_name.to_owned(),
+                expected_peer_leaf_sha256: peer_pin,
+                tls_config: client_tls,
+                chain_id: chain_id.clone(),
+                store: Arc::clone(&store),
+                validators: validators.clone(),
+                batch_limit: 64,
+                retry_interval: Duration::from_secs(5),
+            })
+            .map_err(|error| format!("cannot start background sync worker: {error:?}"))?,
+        )
+    } else {
+        None
+    };
+
     println!("FLY CHAIN serving node started");
     println!("node_id={node_id}");
     println!("chain_id={chain_id}");
@@ -125,7 +170,10 @@ fn run() -> Result<(), String> {
     );
     println!("recovered_height={}", recovered.0);
     println!("trusted_validator_certificates={}", pins.len());
-    println!("mode=authenticated-tls-serving-only; consensus=disabled");
+    println!(
+        "mode=authenticated-tls-serving{}; consensus=disabled",
+        if _sync_worker.is_some() { "+background-sync" } else { "" }
+    );
 
     run_tls_p2p_listener(listener, tls_config, chain_id, node_id, pins, store)
         .map_err(|error| format!("node listener stopped: {error:?}"))
