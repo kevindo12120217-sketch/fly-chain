@@ -373,7 +373,13 @@ mod tests {
         let before_hash = chain.tip_hash();
         let mut invalid = payment(4);
         invalid.nonce = 9;
-        let block = next_block(&chain, vec![payment(0), invalid]);
+        let block = Block::new(
+            "fly-test-1",
+            1,
+            chain.tip_hash(),
+            1_000,
+            vec![payment(0), invalid],
+        );
         assert!(matches!(
             chain.append_block(block),
             Err(BlockError::InvalidTransaction(_))
