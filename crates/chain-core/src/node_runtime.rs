@@ -62,6 +62,29 @@ pub fn run_tls_p2p_listener(
     trusted_peer_leaf_sha256: Vec<[u8; 32]>,
     store: SharedStore,
 ) -> Result<(), NodeRuntimeError> {
+    run_tls_p2p_listener_until(
+        listener,
+        tls_config,
+        chain_id,
+        local_node_id,
+        trusted_peer_leaf_sha256,
+        store,
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    )
+}
+
+/// Runs the TLS listener until the supplied stop flag is set. Accepted peer
+/// sockets have bounded I/O timeouts; the accept loop polls for shutdown.
+pub fn run_tls_p2p_listener_until(
+    listener: TcpListener,
+    tls_config: Arc<ServerConfig>,
+    chain_id: String,
+    local_node_id: String,
+    trusted_peer_leaf_sha256: Vec<[u8; 32]>,
+    store: SharedStore,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+) -> Result<(), NodeRuntimeError> {
+    listener.set_nonblocking(true)?;
     if chain_id.is_empty() || chain_id.len() > crate::p2p::MAX_CHAIN_ID_BYTES {
         return Err(NodeRuntimeError::Protocol("invalid chain ID".into()));
     }
@@ -71,9 +94,12 @@ pub fn run_tls_p2p_listener(
         ));
     }
 
-    for incoming in listener.incoming() {
-        match incoming {
-            Ok(socket) => {
+    loop {
+        if stop.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        match listener.accept() {
+            Ok((socket, _peer_address)) => {
                 if ACTIVE_PEERS
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                         (active < MAX_CONCURRENT_PEERS).then_some(active + 1)
@@ -83,10 +109,10 @@ pub fn run_tls_p2p_listener(
                     drop(socket);
                     continue;
                 }
-                if let Err(error) = configure_peer_socket(&socket, Duration::from_secs(30)) {
+                if configure_peer_socket(&socket, Duration::from_secs(30)).is_err() {
                     drop(socket);
                     ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
-                    return Err(error);
+                    continue;
                 }
                 let config = Arc::clone(&tls_config);
                 let chain = chain_id.clone();
@@ -104,10 +130,12 @@ pub fn run_tls_p2p_listener(
                     return Err(NodeRuntimeError::Io(error.to_string()));
                 }
             }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(50));
+            }
             Err(error) => return Err(NodeRuntimeError::Io(error.to_string())),
         }
     }
-    Ok(())
 }
 
 fn serve_peer(
