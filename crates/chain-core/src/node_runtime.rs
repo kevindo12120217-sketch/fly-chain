@@ -250,17 +250,25 @@ pub fn sync_once_from_tls_peer(
         .map_err(|error| NodeRuntimeError::Io(format!("sync response failed: {error:?}")))?;
     let blocks = match response {
         PeerMessage::Blocks(blocks) => blocks,
-        _ => return Err(NodeRuntimeError::Sync("peer returned unexpected response".into())),
+        _ => {
+            return Err(NodeRuntimeError::Sync(
+                "peer returned unexpected response".into(),
+            ))
+        }
     };
     if blocks.len() > limit as usize {
-        return Err(NodeRuntimeError::Sync("peer exceeded requested block limit".into()));
+        return Err(NodeRuntimeError::Sync(
+            "peer exceeded requested block limit".into(),
+        ));
     }
     for (index, block) in blocks.iter().enumerate() {
         let expected = from_height
             .checked_add(index as u64)
             .ok_or_else(|| NodeRuntimeError::Sync("block height overflow".into()))?;
         if block.signed_block.block.header.height != expected {
-            return Err(NodeRuntimeError::Sync("peer returned non-contiguous blocks".into()));
+            return Err(NodeRuntimeError::Sync(
+                "peer returned non-contiguous blocks".into(),
+            ));
         }
     }
     let count = blocks.len();
@@ -297,14 +305,18 @@ pub struct BackgroundSyncConfig {
 /// Starts a reconnecting sync worker. The worker fails closed on invalid TLS,
 /// chain ID, malformed batches, or invalid block certificates, then retries
 /// after the configured interval. It never treats a peer height as proof.
-pub fn spawn_background_sync(config: BackgroundSyncConfig) -> Result<thread::JoinHandle<()>, NodeRuntimeError> {
+pub fn spawn_background_sync(
+    config: BackgroundSyncConfig,
+) -> Result<thread::JoinHandle<()>, NodeRuntimeError> {
     if config.address.is_empty()
         || config.chain_id.is_empty()
         || config.batch_limit == 0
         || config.batch_limit > crate::p2p::MAX_BLOCKS_PER_RESPONSE as u16
         || config.retry_interval.is_zero()
     {
-        return Err(NodeRuntimeError::Sync("invalid background sync configuration".into()));
+        return Err(NodeRuntimeError::Sync(
+            "invalid background sync configuration".into(),
+        ));
     }
     thread::Builder::new()
         .name("fly-background-sync".into())
@@ -343,7 +355,9 @@ fn connect_with_timeout(address: &str, timeout: Duration) -> Result<TcpStream, N
         .map_err(NodeRuntimeError::from)?
         .collect::<Vec<_>>();
     if addresses.is_empty() {
-        return Err(NodeRuntimeError::Sync("peer address resolved to no endpoints".into()));
+        return Err(NodeRuntimeError::Sync(
+            "peer address resolved to no endpoints".into(),
+        ));
     }
     let mut last_error = None;
     for address in addresses {
@@ -353,6 +367,8 @@ fn connect_with_timeout(address: &str, timeout: Duration) -> Result<TcpStream, N
         }
     }
     Err(NodeRuntimeError::Io(
-        last_error.map(|error| error.to_string()).unwrap_or_else(|| "peer connection failed".into()),
+        last_error
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| "peer connection failed".into()),
     ))
 }
