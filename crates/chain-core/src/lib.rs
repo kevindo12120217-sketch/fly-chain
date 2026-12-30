@@ -26,7 +26,8 @@ pub use p2p::{P2pError, PeerMessage};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
 pub use recovery::{
     Incident, IncidentStatus, RecoveryCouncil, RecoveryCouncilSignature, RecoveryError,
-    RecoveryEvent, RecoveryEventKind, RecoveryProposal, RecoveryRegistry,
+    PersistentRecoveryRegistry, RecoveryStorageError, RecoveryEvent, RecoveryEventKind,
+    RecoveryProposal, RecoveryRegistry,
 };
 pub use storage::{PersistentChain, StorageError};
 pub use sync::{sync_once, SyncError};
