@@ -1,0 +1,12 @@
+{
+  "warning": "EXAMPLE ONLY — NOT A VALID PRODUCTION GENESIS FILE",
+  "chain_id": "fly-chain-prototype-do-not-use",
+  "native_asset": "FLY",
+  "proposed_max_supply": "1000000000",
+  "decimals": null,
+  "allocations": [],
+  "consensus": {
+    "status": "not_implemented",
+    "validator_set": []
+  }
+}
