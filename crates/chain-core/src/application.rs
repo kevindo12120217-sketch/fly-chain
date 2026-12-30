@@ -64,7 +64,13 @@ impl DeterministicApplication {
     ) -> Result<Self, AppError> {
         let path = path.as_ref().to_path_buf();
         if !path.exists() {
-            let app = Self { path, height: 0, genesis_state: genesis.clone(), state: genesis, pending: None };
+            let app = Self {
+                path,
+                height: 0,
+                genesis_state: genesis.clone(),
+                state: genesis,
+                pending: None,
+            };
             app.persist(0, &app.state)?;
             return Ok(app);
         }
@@ -84,7 +90,13 @@ impl DeterministicApplication {
         if snapshot.genesis_state.state_root() != genesis.state_root() {
             return Err(AppError::WrongChain);
         }
-        Ok(Self { path, height: snapshot.height, genesis_state: snapshot.genesis_state, state: snapshot.state, pending: None })
+        Ok(Self {
+            path,
+            height: snapshot.height,
+            genesis_state: snapshot.genesis_state,
+            state: snapshot.state,
+            pending: None,
+        })
     }
 
     pub fn height(&self) -> u64 {
@@ -103,9 +115,13 @@ impl DeterministicApplication {
     pub fn check_tx(&self, raw: &[u8]) -> Result<(), AppError> {
         let signed: SignedTransaction =
             postcard::from_bytes(raw).map_err(|e| AppError::Encoding(e.to_string()))?;
-        signed.verify(&self.state.chain_id).map_err(AppError::InvalidTransaction)?;
+        signed
+            .verify(&self.state.chain_id)
+            .map_err(AppError::InvalidTransaction)?;
         let mut candidate = self.state.clone();
-        candidate.apply_transaction(&signed.transaction).map_err(AppError::Execution)
+        candidate
+            .apply_transaction(&signed.transaction)
+            .map_err(AppError::Execution)
     }
 
     /// Deterministically retain valid transactions in input order and within limits.
@@ -125,11 +141,19 @@ impl DeterministicApplication {
             let Some(next) = used.checked_add(raw.len()) else {
                 break;
             };
-            if next > max_bytes { continue; }
-            let Ok(signed) = postcard::from_bytes::<SignedTransaction>(raw) else { continue; };
-            if signed.verify(&working.chain_id).is_err() { continue; }
+            if next > max_bytes {
+                continue;
+            }
+            let Ok(signed) = postcard::from_bytes::<SignedTransaction>(raw) else {
+                continue;
+            };
+            if signed.verify(&working.chain_id).is_err() {
+                continue;
+            }
             let mut candidate = working.clone();
-            if candidate.apply_transaction(&signed.transaction).is_err() { continue; }
+            if candidate.apply_transaction(&signed.transaction).is_err() {
+                continue;
+            }
             working = candidate;
             selected.push(raw.clone());
             used = next;
@@ -139,17 +163,27 @@ impl DeterministicApplication {
 
     /// Deterministic proposal validation against the committed state.
     pub fn process_proposal(&self, transactions: &[Vec<u8>], max_bytes: usize) -> bool {
-        if transactions.len() > MAX_PROPOSAL_TRANSACTIONS { return false; }
+        if transactions.len() > MAX_PROPOSAL_TRANSACTIONS {
+            return false;
+        }
         let mut used = 0usize;
         let mut working = self.state.clone();
         for raw in transactions {
             let Some(next) = used.checked_add(raw.len()) else {
                 return false;
             };
-            if next > max_bytes { return false; }
-            let Ok(signed) = postcard::from_bytes::<SignedTransaction>(raw) else { return false; };
-            if signed.verify(&working.chain_id).is_err() { return false; }
-            if working.apply_transaction(&signed.transaction).is_err() { return false; }
+            if next > max_bytes {
+                return false;
+            }
+            let Ok(signed) = postcard::from_bytes::<SignedTransaction>(raw) else {
+                return false;
+            };
+            if signed.verify(&working.chain_id).is_err() {
+                return false;
+            }
+            if working.apply_transaction(&signed.transaction).is_err() {
+                return false;
+            }
             used = next;
         }
         true
@@ -164,7 +198,9 @@ impl DeterministicApplication {
         transactions: &[Vec<u8>],
         max_bytes: usize,
     ) -> Result<([u8; 32], Vec<TxExecutionResult>), AppError> {
-        if self.pending.is_some() { return Err(AppError::NoPendingFinalize); }
+        if self.pending.is_some() {
+            return Err(AppError::NoPendingFinalize);
+        }
         if height != self.height.checked_add(1).ok_or(AppError::HeightMismatch)? {
             return Err(AppError::HeightMismatch);
         }
@@ -178,15 +214,29 @@ impl DeterministicApplication {
             let Some(next) = used.checked_add(raw.len()) else {
                 return Err(AppError::ProposalTooLarge);
             };
-            if next > max_bytes { return Err(AppError::ProposalTooLarge); }
+            if next > max_bytes {
+                return Err(AppError::ProposalTooLarge);
+            }
             used = next;
             let result = match postcard::from_bytes::<SignedTransaction>(raw) {
-                Err(_) => TxExecutionResult { code: 1, log: "invalid encoding".into() },
+                Err(_) => TxExecutionResult {
+                    code: 1,
+                    log: "invalid encoding".into(),
+                },
                 Ok(signed) => match signed.verify(&working.chain_id) {
-                    Err(_) => TxExecutionResult { code: 2, log: "invalid signature or chain".into() },
+                    Err(_) => TxExecutionResult {
+                        code: 2,
+                        log: "invalid signature or chain".into(),
+                    },
                     Ok(()) => match working.apply_transaction(&signed.transaction) {
-                        Ok(()) => TxExecutionResult { code: 0, log: "applied".into() },
-                        Err(_) => TxExecutionResult { code: 3, log: "state transition rejected".into() },
+                        Ok(()) => TxExecutionResult {
+                            code: 0,
+                            log: "applied".into(),
+                        },
+                        Err(_) => TxExecutionResult {
+                            code: 3,
+                            log: "state transition rejected".into(),
+                        },
                     },
                 },
             };
@@ -199,7 +249,8 @@ impl DeterministicApplication {
 
     /// Persist staged state atomically, then publish it as committed state.
     pub fn commit(&mut self) -> Result<[u8; 32], AppError> {
-        let (height, next_state, results) = self.pending.take().ok_or(AppError::NoPendingFinalize)?;
+        let (height, next_state, results) =
+            self.pending.take().ok_or(AppError::NoPendingFinalize)?;
         if let Err(error) = self.persist(height, &next_state) {
             self.pending = Some((height, next_state, results));
             return Err(error);
