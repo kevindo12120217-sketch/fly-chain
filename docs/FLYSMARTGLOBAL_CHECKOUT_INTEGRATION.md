@@ -2,9 +2,15 @@
 
 Status: integration contract and deterministic Rust business-logic prototype only. This is not a deployed HTTP API or a live payment service.
 
-## Purpose
+## Purpose and payment asset
 
-Prepare Flysmartglobal for a future FLY payment option without putting traveler data on-chain or falsely marking an order paid. The website must treat FLY as unavailable until a real network, audited payment verifier, wallet, legal review, and merchant settlement operations exist.
+Prepare Flysmartglobal for future payments without putting traveler data on-chain or falsely marking an order paid.
+
+The intended asset roles are:
+- `FLY_NATIVE`: native FLY CHAIN coin; variable market value, not a USD stablecoin.
+- `FLYUSD`: proposed USD-referenced payment asset targeting 1 FLYUSD = 1 USD. It is not currently issued, backed, redeemable, or available. The peg cannot be promised until reserves, enforceable redemption, independent assurance, banking, legal review, and release gates are satisfied.
+
+The website must treat all FLY payment methods as unavailable until a real network, audited payment verifier, wallet, legal review, and merchant settlement operations exist.
 
 ## Recommended service boundary
 
@@ -18,6 +24,7 @@ Flysmartglobal website
       -> Payment reconciliation database
       -> Booking/order system
       -> Merchant settlement and refund service
+      -> FLYUSD reserve reconciliation (for FLYUSD only)
 ```
 
 Never put private keys, seed phrases, validator keys, or RPC credentials in browser JavaScript or public site configuration.
@@ -35,32 +42,12 @@ Example request:
   "fiat_amount_minor": 12900,
   "payment_method": {
     "chain_id": "fly-devnet-1",
-    "asset_id": "FLY_NATIVE"
+    "asset_id": "FLYUSD"
   }
 }
 ```
 
-The backend must derive the accepted recipient, conversion quote, FLY amount, quote source, and expiry from trusted server-side configuration. Never accept the merchant recipient or payable amount from an untrusted browser request without server validation.
-
-Future response:
-
-```json
-{
-  "invoice_id": "opaque-invoice-id",
-  "order_reference": "opaque-order-reference",
-  "status": "open",
-  "chain_id": "fly-devnet-1",
-  "asset_id": "FLY_NATIVE",
-  "recipient": "merchant-receiving-address",
-  "amount_minor": "125000000",
-  "decimals": 6,
-  "fiat_currency": "USD",
-  "fiat_amount_minor": 12900,
-  "quote_expires_at": "2030-01-01T00:00:00Z"
-}
-```
-
-Amounts are strings in JSON to avoid JavaScript floating-point precision loss. The example values and identifiers are placeholders, not live FLY network settings or a real exchange rate.
+The backend must derive the accepted recipient, conversion quote, FLYUSD amount, quote source, and expiry from trusted server-side configuration. Never accept the merchant recipient or payable amount from an untrusted browser request without server validation. The example values are placeholders, not live network settings or an exchange quote.
 
 ## Payment status
 
@@ -82,11 +69,12 @@ Do not treat a wallet broadcast, browser callback, explorer link, or unverified 
 - Use opaque order references. Never send names, email, phone, passport data, itinerary, or account IDs to the chain.
 - Bind each invoice to a server-generated unique ID, order reference, exact chain ID, exact asset ID, exact recipient, exact amount, and expiry.
 - Make payment processing idempotent. The same chain transaction/payment ID must never settle an invoice twice.
-- Treat each network and asset as a separate identity. A ticker symbol such as FLY is not sufficient to identify an asset.
-- Keep a tamper-evident audit trail of invoice creation, payment observations, finality changes, refunds, and operator actions.
-- Enforce authentication, authorization, rate limits, CSRF protection where relevant, strict input validation, TLS, secret management, and webhook signature/replay checks.
-- Never automatically refund an overpayment to the transaction sender. Refund destination and policy must be separately verified.
-- Do not promise shielded privacy for external public chains. Privacy properties must match the actual network and payment path.
+- Treat `FLY_NATIVE` and `FLYUSD` as different asset IDs. A ticker symbol alone is never an asset identity.
+- For FLYUSD, reconcile circulating on-chain supply against eligible reserves. Do not treat token supply alone as proof of USD backing.
+- Keep a tamper-evident audit trail of invoice creation, payment observations, finality changes, refunds, reserve reconciliations, and operator actions.
+- Enforce authentication, authorization, rate limits, strict input validation, TLS, secret management, and webhook signature/replay checks.
+- Do not automatically refund an overpayment to the transaction sender. Refund destination and policy must be separately verified.
+- Do not promise shielded privacy for external public chains.
 
 ## Current code in this repository
 
@@ -99,8 +87,9 @@ It is not yet connected to an HTTP server, database, FLY node, live chain adapte
 1. Run and pass workspace tests in CI.
 2. Build authenticated invoice APIs with database transactions and idempotency constraints.
 3. Implement and independently test at least one real chain verification adapter.
-4. Complete FLY chain identity, asset registry, wallet, finality and reorganization rules.
-5. Add booking integration, refund/reconciliation workflows, operational monitoring, and incident response.
-6. Complete security review, jurisdiction-specific legal review, supplier/payment-provider agreements, and production readiness approval.
+4. Complete FLY CHAIN consensus, asset registry, wallet, finality and reorganization rules.
+5. For FLYUSD, complete issuer/reserve/redemption arrangements, legal review, independent assurance, and on-chain mint/burn security review.
+6. Add booking integration, refund/reconciliation workflows, operational monitoring, and incident response.
+7. Complete security review, jurisdiction-specific legal review, supplier/payment-provider agreements, and production readiness approval.
 
-The intended website domain is `https://flysmartglobalword.com` (purchased through Namecheap); the website is not yet complete or deployed. Until every gate is satisfied, show no live FLY checkout option on Flysmartglobal. A disabled "Coming later" UI may be considered separately, but must not suggest payments are currently accepted.
+The intended website domain is `https://flysmartglobalword.com` (purchased through Namecheap); the website is not yet complete or deployed. Until every gate is satisfied, show no live FLY payment option on Flysmartglobal. A disabled "Coming later" UI may be considered separately, but must not suggest payments are currently accepted.
