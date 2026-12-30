@@ -21,6 +21,7 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/PRIVACY_THREAT_MODEL.md` — assets, adversaries, limitations, and mitigations.
 - `docs/PRIVACY_AND_EXCHANGE_BOUNDARIES.md` — public-chain privacy goals and what exchanges can still observe.
 - `docs/COLD_WALLET_DESIGN.md` — offline signer and cold-custody design.
+- `docs/FLY_WALLET_SECURITY_IMPLEMENTATION.md` — wallet key protection, mobile integration requirements, offline signing, and release gates.
 - `docs/FLY_WALLET_REQUIREMENTS.md` — requirements for the official mobile wallet.
 - `docs/PROTOCOL.md` — initial protocol notes.
 - `docs/CONSENSUS.md` — validator certificate prototype, BFT requirements, and consensus roadmap.
@@ -33,6 +34,7 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/FLYUSD_STABLECOIN_DESIGN.md` — proposed 1 USD target, reserve/redemption requirements, dedicated mint/burn controls, and release gates.
 - `docs/FLYSMARTGLOBAL_CHECKOUT_INTEGRATION.md` — future checkout API contract and payment verification requirements.
 - `crates/merchant-payments` — deterministic Rust invoice/payment state-machine prototype; no live chain verification or deployed API.
+- `crates/fly-wallet-core` — encrypted local keystore and Ed25519 signing prototype; not yet a mobile app or audited wallet.
 
 ## Flysmartglobal website
 
@@ -130,3 +132,9 @@ Persistent storage now supports atomic batch append: the entire batch is validat
 The core now provides rustls mutual-TLS configuration and connection helpers in `crates/chain-core/src/tls_transport.rs`. A client validates the server certificate chain against explicitly supplied trust roots and presents its own certificate. A server requires a client certificate validated against its configured trust roots. `connect_tls` and `accept_tls` complete the TLS handshake before returning an encrypted stream. The P2P frame reader/writer and one-batch sync primitive accept generic I/O streams, so they can operate over that TLS stream rather than raw TCP.
 
 **Operational requirements:** certificates, private keys, and trust roots must be provisioned and rotated securely out of band. This repository does not create a CA, issue certificates, pin validator identities, or operate a production TLS listener. The older `tcp_transport` functions still operate on raw plaintext TCP and must not be exposed to untrusted networks. The node integration must use `connect_tls`/`accept_tls` and pass the returned TLS stream to the generic P2P/sync functions. The older `tcp_transport::handshake` helper still speaks plaintext and must not be used on untrusted networks; a secure node must perform its FLY protocol Hello exchange inside the established TLS stream.
+
+## FLY Wallet cryptographic core prototype
+
+A new `fly-wallet-core` crate provides OS-random Ed25519 seed generation, a versioned encrypted keystore (Argon2id + XChaCha20-Poly1305), bounded decoding, zeroization of key buffers, and transaction signing bound to the expected chain ID and wallet sender address. Tests cover keystore creation/unlock, wrong passphrases, tampering, malformed input, and signing restrictions.
+
+**Important:** this is not yet an installable Android/iPhone wallet. Android Keystore, iOS Keychain/Secure Enclave integration, biometric/PIN gating, mnemonic recovery, cold-wallet QR workflow, shielded transaction support, mobile app screens, and independent security review are not implemented. Do not use it to hold real funds. See `docs/FLY_WALLET_SECURITY_IMPLEMENTATION.md` for the precise integration and release gates.
