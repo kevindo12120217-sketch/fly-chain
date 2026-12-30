@@ -241,7 +241,8 @@ mod tests {
         }
         let reopened = PersistentChain::open(&path, genesis, &set).unwrap();
         assert_eq!(reopened.height(), 1);
-        assert_eq!(reopened.chain().state().accounts.values().next().unwrap().balance, 89);
+        let sender = address_from_public_key(&sender_key.verifying_key().to_bytes());
+        assert_eq!(reopened.chain().state().accounts[&sender].balance, 89);
         assert_eq!(reopened.chain().state().accounts["fly1recipient"].balance, 10);
         let _ = fs::remove_file(path);
     }
