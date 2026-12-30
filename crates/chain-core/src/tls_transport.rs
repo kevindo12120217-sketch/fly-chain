@@ -163,15 +163,18 @@ pub fn exchange_tls_hello<S: std::io::Read + std::io::Write>(
     local_hello: &crate::PeerMessage,
     expected_chain_id: &str,
 ) -> Result<crate::PeerMessage, String> {
-    use crate::p2p::{P2P_PROTOCOL_VERSION, MAX_CHAIN_ID_BYTES};
+    use crate::p2p::{MAX_CHAIN_ID_BYTES, P2P_PROTOCOL_VERSION};
     use crate::PeerMessage;
 
     if expected_chain_id.is_empty() || expected_chain_id.len() > MAX_CHAIN_ID_BYTES {
         return Err("invalid expected chain ID".into());
     }
     match local_hello {
-        PeerMessage::Hello { protocol_version, chain_id, .. }
-            if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => {}
+        PeerMessage::Hello {
+            protocol_version,
+            chain_id,
+            ..
+        } if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => {}
         _ => return Err("local TLS P2P Hello is invalid".into()),
     }
 
@@ -180,8 +183,13 @@ pub fn exchange_tls_hello<S: std::io::Read + std::io::Write>(
     let remote = crate::tcp_transport::read_message_io(stream)
         .map_err(|error| format!("TLS P2P Hello read failed: {error:?}"))?;
     match &remote {
-        PeerMessage::Hello { protocol_version, chain_id, .. }
-            if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => Ok(remote),
+        PeerMessage::Hello {
+            protocol_version,
+            chain_id,
+            ..
+        } if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => {
+            Ok(remote)
+        }
         _ => Err("TLS peer Hello has an invalid protocol version or chain ID".into()),
     }
 }
