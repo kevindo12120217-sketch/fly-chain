@@ -42,12 +42,14 @@ pub struct TxExecutionResult {
 struct AppSnapshot {
     version: u32,
     height: u64,
+    genesis_state: LedgerState,
     state: LedgerState,
 }
 
 pub struct DeterministicApplication {
     path: PathBuf,
     height: u64,
+    genesis_state: LedgerState,
     state: LedgerState,
     pending: Option<(u64, LedgerState, Vec<TxExecutionResult>)>,
 }
@@ -77,10 +79,10 @@ impl DeterministicApplication {
         if snapshot.version != FORMAT_VERSION {
             return Err(AppError::UnsupportedVersion(snapshot.version));
         }
-        if snapshot.state.chain_id != genesis.chain_id {
+        if snapshot.genesis_state.state_root() != genesis.state_root() {
             return Err(AppError::WrongChain);
         }
-        Ok(Self { path, height: snapshot.height, state: snapshot.state, pending: None })
+        Ok(Self { path, height: snapshot.height, genesis_state: snapshot.genesis_state, state: snapshot.state, pending: None })
     }
 
     pub fn height(&self) -> u64 { self.height }
@@ -179,9 +181,9 @@ impl DeterministicApplication {
 
     /// Persist staged state atomically, then publish it as committed state.
     pub fn commit(&mut self) -> Result<[u8; 32], AppError> {
-        let (height, next_state, _) = self.pending.take().ok_or(AppError::NoPendingFinalize)?;
+        let (height, next_state, results) = self.pending.take().ok_or(AppError::NoPendingFinalize)?;
         if let Err(error) = self.persist(height, &next_state) {
-            self.pending = Some((height, next_state, Vec::new()));
+            self.pending = Some((height, next_state, results));
             return Err(error);
         }
         self.height = height;
