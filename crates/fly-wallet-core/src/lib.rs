@@ -25,12 +25,14 @@ const SALT_BYTES: usize = 16;
 const NONCE_BYTES: usize = 24;
 const SEED_BYTES: usize = 32;
 const MIN_PASSPHRASE_BYTES: usize = 12;
+const MAX_PASSPHRASE_BYTES: usize = 1024;
 const KEYSTORE_AAD: &[u8] = b"FLY_WALLET_KEYSTORE_V1";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WalletError {
     RandomnessUnavailable,
     PassphraseTooShort,
+    PassphraseTooLong,
     InvalidKeystore,
     UnsupportedKeystoreVersion,
     KeyDerivationFailed,
@@ -175,8 +177,12 @@ impl EncryptedKeystore {
 }
 
 fn validate_passphrase(passphrase: &str) -> Result<(), WalletError> {
-    if passphrase.as_bytes().len() < MIN_PASSPHRASE_BYTES {
+    let length = passphrase.as_bytes().len();
+    if length < MIN_PASSPHRASE_BYTES {
         return Err(WalletError::PassphraseTooShort);
+    }
+    if length > MAX_PASSPHRASE_BYTES {
+        return Err(WalletError::PassphraseTooLong);
     }
     Ok(())
 }
@@ -227,6 +233,12 @@ mod tests {
     fn short_passphrase_is_rejected() {
         let wallet = UnlockedWallet::generate().unwrap();
         assert_eq!(wallet.encrypt("short"), Err(WalletError::PassphraseTooShort));
+    }
+
+    #[test]
+    fn excessively_long_passphrase_is_rejected_before_kdf() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        assert_eq!(wallet.encrypt(&"x".repeat(MAX_PASSPHRASE_BYTES + 1)), Err(WalletError::PassphraseTooLong));
     }
 
     #[test]
