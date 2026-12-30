@@ -354,7 +354,8 @@ impl BackgroundSyncHandle {
     pub fn shutdown(mut self) -> Result<(), NodeRuntimeError> {
         self.stop.store(true, Ordering::Release);
         if let Some(join) = self.join.take() {
-            join.join().map_err(|_| NodeRuntimeError::Sync("background sync worker panicked".into()))?;
+            join.join()
+                .map_err(|_| NodeRuntimeError::Sync("background sync worker panicked".into()))?;
         }
         Ok(())
     }
@@ -383,11 +384,12 @@ pub fn spawn_background_sync(
     let worker_stop = Arc::clone(&stop);
     let join = thread::Builder::new()
         .name("fly-background-sync".into())
-        .spawn(move || while !worker_stop.load(Ordering::Acquire) {
-            let mut made_progress = false;
-            if let Ok(socket) = connect_with_timeout(&config.address, Duration::from_secs(5)) {
-                if let Ok(name) = crate::server_name(&config.server_name) {
-                    if let Ok(count) = sync_once_from_tls_peer(
+        .spawn(move || {
+            while !worker_stop.load(Ordering::Acquire) {
+                let mut made_progress = false;
+                if let Ok(socket) = connect_with_timeout(&config.address, Duration::from_secs(5)) {
+                    if let Ok(name) = crate::server_name(&config.server_name) {
+                        if let Ok(count) = sync_once_from_tls_peer(
                         socket,
                         Arc::clone(&config.tls_config),
                         name,
@@ -396,20 +398,21 @@ pub fn spawn_background_sync(
                         Arc::clone(&config.store),
                         &config.validators,
                         config.batch_limit,
-                    ) {
-                        made_progress = count > 0;
-                        if made_progress {
-                            continue;
+                        ) {
+                            made_progress = count > 0;
+                            if made_progress {
+                                continue;
+                            }
                         }
                     }
                 }
-            }
-            if !made_progress {
-                let mut remaining = config.retry_interval;
-                while !remaining.is_zero() && !worker_stop.load(Ordering::Acquire) {
-                    let slice = remaining.min(Duration::from_millis(100));
-                    thread::sleep(slice);
-                    remaining = remaining.saturating_sub(slice);
+                if !made_progress {
+                    let mut remaining = config.retry_interval;
+                    while !remaining.is_zero() && !worker_stop.load(Ordering::Acquire) {
+                        let slice = remaining.min(Duration::from_millis(100));
+                        thread::sleep(slice);
+                        remaining = remaining.saturating_sub(slice);
+                    }
                 }
             }
         })
