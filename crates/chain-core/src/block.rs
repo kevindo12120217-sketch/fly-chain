@@ -276,6 +276,66 @@ mod tests {
     }
 
     #[test]
+    fn authenticated_block_requires_valid_sender_signature() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use crate::{address_from_public_key, SignedTransaction};
+
+        let key = SigningKey::from_bytes(&[9u8; 32]);
+        let public_key = key.verifying_key().to_bytes();
+        let sender = address_from_public_key(&public_key);
+        let mut state = LedgerState::new("fly-test-1");
+        state.accounts.insert(sender.clone(), AccountState { balance: 50, nonce: 0 });
+        let mut chain = Chain::from_genesis_state(state);
+        let tx = Transaction {
+            chain_id: "fly-test-1".into(),
+            from: sender,
+            to: "fly1receiver".into(),
+            nonce: 0,
+            amount: 10,
+            fee: 1,
+        };
+        let signature = key.sign(&crate::auth::signing_bytes(&tx)).to_bytes();
+        let signed_tx = SignedTransaction { transaction: tx.clone(), public_key, signature };
+        let block = Block::new("fly-test-1", 1, chain.tip_hash(), 1_000, vec![tx]);
+        let signed_block = SignedBlock { block, signed_transactions: vec![signed_tx] };
+
+        assert!(chain.append_signed_block(signed_block).is_ok());
+        assert_eq!(chain.height(), 1);
+    }
+
+    #[test]
+    fn tampered_authenticated_block_is_rejected_atomically() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use crate::{address_from_public_key, SignedTransaction};
+
+        let key = SigningKey::from_bytes(&[11u8; 32]);
+        let public_key = key.verifying_key().to_bytes();
+        let sender = address_from_public_key(&public_key);
+        let mut state = LedgerState::new("fly-test-1");
+        state.accounts.insert(sender.clone(), AccountState { balance: 50, nonce: 0 });
+        let mut chain = Chain::from_genesis_state(state);
+        let tx = Transaction {
+            chain_id: "fly-test-1".into(),
+            from: sender,
+            to: "fly1receiver".into(),
+            nonce: 0,
+            amount: 10,
+            fee: 1,
+        };
+        let signature = key.sign(&crate::auth::signing_bytes(&tx)).to_bytes();
+        let signed_tx = SignedTransaction { transaction: tx.clone(), public_key, signature };
+        let mut altered_tx = tx;
+        altered_tx.amount = 12;
+        let block = Block::new("fly-test-1", 1, chain.tip_hash(), 1_000, vec![altered_tx]);
+        let signed_block = SignedBlock { block, signed_transactions: vec![signed_tx] };
+        let before = chain.state().clone();
+
+        assert!(matches!(chain.append_signed_block(signed_block), Err(BlockError::InvalidAuthentication(_))));
+        assert_eq!(*chain.state(), before);
+        assert_eq!(chain.height(), 0);
+    }
+
+    #[test]
     fn timestamp_cannot_move_backwards() {
         let mut chain = funded_chain();
         let first = next_block(&chain, vec![payment(0)]);
