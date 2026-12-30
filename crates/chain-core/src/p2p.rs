@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CertifiedBlock, SignedTransaction};
 
-pub const P2P_PROTOCOL_VERSION: u16 = 1;
+pub const P2P_PROTOCOL_VERSION: u16 = 2;
 pub const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_BLOCKS_PER_RESPONSE: usize = 128;
 pub const MAX_CHAIN_ID_BYTES: usize = 64;
