@@ -52,11 +52,7 @@ impl PeerMessage {
     /// Encode a message as magic + version + payload length + bounded payload.
     pub fn encode_frame(&self) -> Result<Vec<u8>, P2pError> {
         self.validate()?;
-        let payload = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .with_limit(MAX_FRAME_BYTES as u64)
-            .serialize(self)
-            .map_err(|_| P2pError::Encoding)?;
+        let payload = postcard::to_allocvec(self).map_err(|_| P2pError::Encoding)?;
         if payload.len() > MAX_FRAME_BYTES {
             return Err(P2pError::FrameTooLarge);
         }
@@ -90,12 +86,8 @@ impl PeerMessage {
             return Err(P2pError::LengthMismatch);
         }
 
-        let message: Self = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .with_limit(MAX_FRAME_BYTES as u64)
-            .reject_trailing_bytes()
-            .deserialize(&frame[FRAME_HEADER_BYTES..])
-            .map_err(|_| P2pError::Encoding)?;
+        let message: Self =
+            postcard::from_bytes(&frame[FRAME_HEADER_BYTES..]).map_err(|_| P2pError::Encoding)?;
         message.validate()?;
         Ok(message)
     }
@@ -132,8 +124,6 @@ impl PeerMessage {
         Ok(())
     }
 }
-
-use bincode::Options;
 
 #[cfg(test)]
 mod tests {
