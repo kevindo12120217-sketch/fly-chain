@@ -3,7 +3,10 @@
 //! This module does NOT verify signatures, encode canonical transactions,
 //! hash state, produce blocks, or run consensus. Never use for real assets.
 
+pub mod block;
 pub mod token;
+
+pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 
 use std::collections::BTreeMap;
 
@@ -12,9 +15,6 @@ pub type Amount = u128;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountState { pub balance: Amount, pub nonce: u64 }
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BlockHeader { pub height: BlockHeight, pub parent_hash: [u8; 32], pub timestamp_unix_ms: u64 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Transaction { pub chain_id: String, pub from: String, pub to: String, pub nonce: u64, pub amount: Amount, pub fee: Amount }
