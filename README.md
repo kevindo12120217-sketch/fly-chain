@@ -7,7 +7,8 @@ Independent blockchain research and development project for the Flysmartglobal e
 
 ## Project direction
 
-- Network: an independent chain, not an ERC-20/BEP-20 token.
+- Network: an independent EVM-compatible Layer-1 chain, not an ERC-20/BEP-20 token.
+- Developer target: Solidity, EVM smart contracts, Ethereum JSON-RPC, and familiar wallet/deployment tooling, subject to compatibility testing.
 - Native asset name: FLY.
 - Proposed maximum supply: 1,000,000,000 FLY (subject to final tokenomics and genesis decisions).
 - Target clients: Android and iPhone wallets, plus a web explorer and Flysmartglobal payment integration.
@@ -21,6 +22,7 @@ Independent blockchain research and development project for the Flysmartglobal e
 - `docs/TOKENOMICS.md` — decisions required before defining genesis supply.
 - `docs/SECURITY.md` — security and release gates.
 - `docs/CROSS_CHAIN_SECURITY.md` — cross-chain architecture and security requirements for TRON, Solana, BNB Smart Chain, and Ethereum.
+- `docs/CHAIN_ARCHITECTURE.md` — EVM-compatible Layer-1 architecture, validators, RPC, developer tools, and launch gates.
 - `crates/chain-core` — minimal Rust core scaffold.
 - `config/genesis.example.json` — explicitly non-production genesis example.
 
