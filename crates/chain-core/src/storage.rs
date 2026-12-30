@@ -333,14 +333,14 @@ mod tests {
 
     #[test]
     fn legacy_v2_store_header_is_rejected_without_migration() {
-        let path = temp_path("legacy-v1");
+        let path = temp_path("legacy-v2");
         let (genesis, _, set, _) = setup();
         fs::write(&path, b"FLYSTORE2legacy-postcard-data").unwrap();
         assert!(matches!(
             PersistentChain::open(&path, genesis, &set),
             Err(StorageError::InvalidMagic)
         ));
-        assert_eq!(fs::read(&path).unwrap(), b"FLYSTORE1legacy-bincode-data");
+        assert_eq!(fs::read(&path).unwrap(), b"FLYSTORE2legacy-postcard-data");
         let _ = fs::remove_file(path);
     }
 
