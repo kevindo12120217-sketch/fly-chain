@@ -27,6 +27,7 @@ Independent privacy-first blockchain research and development project for the Fl
 - `docs/TOKENOMICS.md` — decisions required before defining FLY issuance.
 - `docs/SECURITY.md` — security and release gates.
 - `docs/CROSS_CHAIN_SECURITY.md` — deferred cross-chain security requirements.
+- `docs/MULTICHAIN_CORE_AND_ADOPTION.md` — requested BNB, Solana, TRON, Ethereum, and Bitcoin adapters; adoption snapshot; Base/Arbitrum and other networks to monitor.
 - `docs/FLY_TRAVEL_PAYMENT_ARCHITECTURE.md` — traveler checkout, merchant settlement, refunds, and multi-chain FLY design.
 - `crates/chain-core` — legacy educational Rust account/token prototype; not privacy-preserving and not production code.
 - `config/genesis.example.json` — non-production example only.
