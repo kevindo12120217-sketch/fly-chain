@@ -1,7 +1,8 @@
 //! Deterministic state-transition prototype for FLY CHAIN.
 //!
-//! This module does NOT verify signatures, encode canonical transactions,
-//! hash state, produce blocks, or run consensus. Never use for real assets.
+//! The prototype has an Ed25519 transaction-authentication path and hash-linked
+//! block execution, but no wallet key management, peer networking, consensus,
+//! persistent storage, or privacy proofs. Never use for real assets.
 
 pub mod auth;
 pub mod block;
