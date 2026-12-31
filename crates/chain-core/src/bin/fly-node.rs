@@ -4,8 +4,7 @@
 //! chain store before listening. It does not run block production or BFT rounds.
 
 use std::{
-    env,
-    fs,
+    env, fs,
     net::TcpListener,
     process,
     sync::{
@@ -65,14 +64,18 @@ fn required<'a>(
 }
 
 fn load_genesis(path: &str, expected_chain_id: &str) -> Result<LedgerState, String> {
-    let bytes = fs::read(path)
-        .map_err(|error| format!("cannot read genesis file {path}: {error}"))?;
+    let bytes =
+        fs::read(path).map_err(|error| format!("cannot read genesis file {path}: {error}"))?;
     let genesis: LedgerState = serde_json::from_slice(&bytes)
         .map_err(|error| format!("cannot parse genesis JSON {path}: {error}"))?;
     if genesis.chain_id != expected_chain_id {
         return Err("genesis chain_id does not match --chain-id".into());
     }
-    if genesis.accounts.keys().any(|address| address.trim().is_empty()) {
+    if genesis
+        .accounts
+        .keys()
+        .any(|address| address.trim().is_empty())
+    {
         return Err("genesis contains an empty account address".into());
     }
     Ok(genesis)
@@ -98,9 +101,22 @@ fn run() -> Result<(), String> {
     }
 
     const ALLOWED: &[&str] = &[
-        "chain-id", "node-id", "store", "genesis", "validators", "listen",
-        "tls-cert", "tls-key", "client-ca", "peer-pins", "sync-peers",
-        "sync-peer", "peer-server-name", "peer-ca", "client-cert", "client-key",
+        "chain-id",
+        "node-id",
+        "store",
+        "genesis",
+        "validators",
+        "listen",
+        "tls-cert",
+        "tls-key",
+        "client-ca",
+        "peer-pins",
+        "sync-peers",
+        "sync-peer",
+        "peer-server-name",
+        "peer-ca",
+        "client-cert",
+        "client-key",
         "peer-pin",
     ];
     if let Some(unknown) = values.keys().find(|key| !ALLOWED.contains(&key.as_str())) {
@@ -248,7 +264,6 @@ fn main() {
     }
 }
 
-
 #[cfg(test)]
 mod genesis_config_tests {
     use super::*;
@@ -258,10 +273,7 @@ mod genesis_config_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("system clock")
             .as_nanos();
-        std::env::temp_dir().join(format!(
-            "fly-node-genesis-{}-{nonce}.json",
-            process::id()
-        ))
+        std::env::temp_dir().join(format!("fly-node-genesis-{}-{nonce}.json", process::id()))
     }
 
     #[test]
