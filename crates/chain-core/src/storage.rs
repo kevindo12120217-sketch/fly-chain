@@ -378,14 +378,14 @@ mod tests {
         let path = temp_path("exclusive-lock");
         let (genesis, _, set, _) = setup();
         let first = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
-        let second = PersistentChain::open(&path, genesis, &set);
+        let second = PersistentChain::open(&path, genesis.clone(), &set);
         assert!(matches!(
             second,
             Err(StorageError::Io(ref error))
                 if error.kind() == std::io::ErrorKind::WouldBlock
         ));
         drop(first);
-        let reopened = PersistentChain::open(&path, LedgerState::new("fly-store-test"), &set);
+        let reopened = PersistentChain::open(&path, genesis, &set);
         assert!(reopened.is_ok(), "lock should be released when store drops");
         drop(reopened);
         let _ = fs::remove_file(path.with_extension("flychain.lock"));
@@ -464,7 +464,8 @@ mod tests {
     fn corrupted_store_header_is_rejected() {
         let path = temp_path("corrupt");
         let (genesis, _, set, _) = setup();
-        let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        drop(store);
         fs::write(&path, b"not a FLY store").unwrap();
         assert!(matches!(
             PersistentChain::open(&path, genesis, &set),
@@ -516,7 +517,8 @@ mod tests {
     fn a_different_genesis_is_rejected() {
         let path = temp_path("genesis");
         let (genesis, _, set, _) = setup();
-        let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        drop(store);
         let wrong = LedgerState::new("another-chain");
         assert!(matches!(
             PersistentChain::open(&path, wrong, &set),
