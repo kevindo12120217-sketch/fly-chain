@@ -1113,9 +1113,7 @@ impl PersistentRecoveryRegistry {
             use std::os::unix::fs::OpenOptionsExt;
             // O_NOFOLLOW closes the symlink check/open race for the final
             // snapshot path component. Ancestor-directory traversal is separate.
-            snapshot_options.custom_flags(
-                libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
-            );
+            snapshot_options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
         }
         let mut snapshot_file = match snapshot_options.open(&path) {
             Ok(file) => file,
@@ -1407,7 +1405,12 @@ mod persistent_tests {
         let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
         // A FIFO must be rejected without waiting for a writer to connect.
         let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
-        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
         assert!(matches!(
             PersistentRecoveryRegistry::open(&path),
             Err(RecoveryStorageError::UnsafePath)
