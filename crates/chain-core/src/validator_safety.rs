@@ -94,6 +94,7 @@ pub enum ValidatorSafetyError {
     InvalidChainId,
     AlreadyLocked,
     Encoding(String),
+    PersistenceUncertain,
 }
 
 #[allow(dead_code)] // Safety journal is not yet wired into a complete BFT signing path.
@@ -102,6 +103,7 @@ pub struct ValidatorSafetyStore {
     chain_id: String,
     validator_address: String,
     votes: Vec<PersistedVote>,
+    poisoned: bool,
     // Holding this descriptor keeps the advisory exclusive lock for the store lifetime.
     _lock_file: File,
 }
@@ -163,7 +165,7 @@ impl ValidatorSafetyStore {
                 }
                 previous = Some(key);
                 verifying_key
-                    .verify(
+                    .verify_strict(
                         &vote_signing_bytes(
                             &chain_id,
                             vote.height,
@@ -180,6 +182,7 @@ impl ValidatorSafetyStore {
                 chain_id,
                 validator_address,
                 votes: snapshot.votes,
+                poisoned: false,
                 _lock_file: lock_file,
             })
         } else {
@@ -188,6 +191,7 @@ impl ValidatorSafetyStore {
                 chain_id,
                 validator_address,
                 votes: Vec::new(),
+                poisoned: false,
                 _lock_file: lock_file,
             };
             store.persist(&store.votes)?;
@@ -206,6 +210,9 @@ impl ValidatorSafetyStore {
         block_hash: [u8; 32],
         signing_key: &SigningKey,
     ) -> Result<[u8; 64], ValidatorSafetyError> {
+        if self.poisoned {
+            return Err(ValidatorSafetyError::PersistenceUncertain);
+        }
         if address_from_public_key(&signing_key.verifying_key().to_bytes())
             != self.validator_address
         {
@@ -248,7 +255,10 @@ impl ValidatorSafetyStore {
             block_hash,
             signature,
         });
-        self.persist(&next_votes)?;
+        if self.persist(&next_votes).is_err() {
+            self.poisoned = true;
+            return Err(ValidatorSafetyError::PersistenceUncertain);
+        }
         self.votes = next_votes;
         Ok(signature)
     }
@@ -292,13 +302,14 @@ impl ValidatorSafetyStore {
             let _ = fs::remove_file(&temp_path);
             ValidatorSafetyError::Io(error.to_string())
         })?;
-        if let Some(parent) = self.path.parent() {
-            if !parent.as_os_str().is_empty() {
-                if let Ok(directory) = File::open(parent) {
-                    let _ = directory.sync_all();
-                }
-            }
-        }
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
         Ok(())
     }
 }
@@ -479,7 +490,7 @@ mod tests {
             .sign_vote(1, 0, VoteStep::Precommit, hash, &key)
             .unwrap();
         key.verifying_key()
-            .verify(
+            .verify_strict(
                 &vote_signing_bytes("fly-test", 1, 0, VoteStep::Precommit, &hash),
                 &Signature::from_bytes(&signature),
             )
@@ -527,6 +538,19 @@ mod tests {
         let _ = fs::remove_file(path);
         let _ = fs::remove_file(lock_path);
     }
+    #[test]
+    fn journal_rejects_further_signing_after_persistence_uncertainty() {
+        let path = path();
+        let key = SigningKey::from_bytes(&[55; 32]);
+        let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        store.poisoned = true;
+        assert_eq!(
+            store.sign_vote(1, 0, VoteStep::Prevote, [1; 32], &key),
+            Err(ValidatorSafetyError::PersistenceUncertain)
+        );
+        let _ = fs::remove_file(path);
+    }
+
     #[test]
     fn local_journal_accepts_rollback_to_an_older_valid_snapshot() {
         // This is an executable demonstration of FLY-002, not a security guarantee.
