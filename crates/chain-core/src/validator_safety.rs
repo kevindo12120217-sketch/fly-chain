@@ -71,7 +71,7 @@ fn unique_temporary_path(path: &Path) -> PathBuf {
         .unwrap_or_default()
         .as_nanos();
     name.push(format!(
-        ".{{}}.{{}}.{{}}.safetmp",
+        ".{}.{}.{}.safetmp",
         std::process::id(),
         timestamp,
         sequence
