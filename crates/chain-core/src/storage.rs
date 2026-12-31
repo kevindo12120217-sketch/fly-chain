@@ -759,6 +759,25 @@ mod tests {
     }
 
     #[test]
+    fn poisoned_store_refuses_follow_up_appends() {
+        let path = temp_path("poisoned");
+        let (genesis, keys, set, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis, &set).unwrap();
+        store.poisoned = true;
+        let block = certified(store.chain(), &keys, &sender_key, 0);
+
+        assert!(matches!(
+            store.append_certified_block(block, &set),
+            Err(StorageError::PersistenceUncertain)
+        ));
+        assert_eq!(store.height(), 0);
+
+        drop(store);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn a_different_genesis_is_rejected() {
         let path = temp_path("genesis");
         let (genesis, _, set, _) = setup();
