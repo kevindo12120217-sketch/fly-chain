@@ -48,7 +48,11 @@ fn open_private_file(path: &Path, truncate: bool) -> Result<File, ValidatorSafet
     let file = options
         .open(path)
         .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
-    if !file.metadata().map_err(|error| ValidatorSafetyError::Io(error.to_string()))?.is_file() {
+    if !file
+        .metadata()
+        .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?
+        .is_file()
+    {
         return Err(ValidatorSafetyError::InvalidFile);
     }
     restrict_file_permissions(&file)?;
@@ -404,7 +408,12 @@ mod tests {
         let lock_path = path.with_extension("safelock");
         let c_path = CString::new(lock_path.as_os_str().as_bytes()).unwrap();
         let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
-        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
         let key = SigningKey::from_bytes(&[53; 32]);
         assert!(matches!(
             ValidatorSafetyStore::open(&path, "fly-test", &key),
