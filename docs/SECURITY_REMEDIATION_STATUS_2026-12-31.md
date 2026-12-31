@@ -111,3 +111,10 @@ The test writes two valid signed votes, restores the earlier correctly signed jo
 
 **Disposition:** FLY-002 remains OPEN / production blocker. Do not connect this local journal to a production validator signer. A remediation must use a separately trusted monotonic anchor (for example, a properly provisioned remote witness or hardware-backed monotonic service) with authenticated validator/chain identity, atomic compare-and-advance semantics, fail-closed crash recovery, availability/DoS analysis, and adversarial tests. A mock witness or local file counter alone is not sufficient evidence.
 
+### CI correction for FLY-002 rollback reproduction
+
+- First workflow for the reproduction commit failed at `cargo fmt --all -- --check` only: one extra blank line before the module closing brace in `validator_safety.rs`.
+- Corrected in source commit `64b2274b2212647aec6777cbb666a476ee4807f9`.
+- The workspace tests, Clippy, and cargo-audit steps were skipped in that failed run; they must not be reported as passed for the reproduction commit.
+- Awaiting exact-head CI for the formatting-corrected source commit. FLY-002 remains OPEN / production blocker.
+
