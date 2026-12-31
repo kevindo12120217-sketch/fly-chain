@@ -494,7 +494,7 @@ mod tests {
         let oversized = vec![0u8; MAX_SIGNED_TRANSACTION_BYTES + 1];
         assert_eq!(app.check_tx(&oversized), Err(AppError::TransactionTooLarge));
         assert!(app
-            .prepare_proposal(&[oversized.clone()], usize::MAX)
+            .prepare_proposal(std::slice::from_ref(&oversized), usize::MAX)
             .unwrap()
             .is_empty());
         assert!(!app.process_proposal(&[oversized.clone()], usize::MAX));
