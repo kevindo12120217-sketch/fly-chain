@@ -7,7 +7,10 @@
 //! governance. State-changing methods require trusted caller authorization.
 
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 const MAX_ID_LEN: usize = 128;
 
@@ -1030,6 +1033,19 @@ mod council_tests {
     }
 }
 
+static RECOVERY_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn unique_recovery_temp_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    let sequence = RECOVERY_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    name.push(format!(".{}.{}.{}.recovery-tmp", std::process::id(), timestamp, sequence));
+    path.with_file_name(name)
+}
+
 const RECOVERY_STORE_MAGIC: &[u8; 8] = b"FLYRECV1";
 const MAX_RECOVERY_STORE_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -1239,12 +1255,9 @@ impl PersistentRecoveryRegistry {
                 fs::create_dir_all(parent)?;
             }
         }
-        let temp = self.path.with_extension("recovery-tmp");
-        match fs::remove_file(&temp) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(RecoveryStorageError::Io(error)),
-        }
+        // Never delete or reuse a predictable stale temp path: a crash-left
+        // file or attacker-created symlink must not block or redirect a write.
+        let temp = unique_recovery_temp_path(&self.path);
         let mut temp_options = OpenOptions::new();
         temp_options.create_new(true).write(true);
         #[cfg(unix)]
