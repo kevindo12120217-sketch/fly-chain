@@ -5,6 +5,7 @@
 
 use std::{
     env, fs,
+    io::Read,
     net::TcpListener,
     process,
     sync::{
@@ -15,6 +16,8 @@ use std::{
 };
 
 use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
+
+const MAX_GENESIS_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 use fly_chain_core::{
     mutual_tls_client_config, mutual_tls_server_config, open_shared_store,
@@ -79,8 +82,21 @@ fn required<'a>(
 }
 
 fn load_genesis(path: &str, expected_chain_id: &str) -> Result<LedgerState, String> {
-    let bytes =
-        fs::read(path).map_err(|error| format!("cannot read genesis file {path}: {error}"))?;
+    // Bound local configuration input before allocating/parsing it. The extra
+    // byte distinguishes an exactly-at-limit file from an oversized one, and
+    // reading through take() avoids a metadata/read time-of-check race.
+    let file = fs::File::open(path)
+        .map_err(|error| format!("cannot open genesis file {path}: {error}"))?;
+    let mut bytes = Vec::new();
+    file.take(MAX_GENESIS_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("cannot read genesis file {path}: {error}"))?;
+    if bytes.len() as u64 > MAX_GENESIS_FILE_BYTES {
+        return Err(format!(
+            "genesis file {path} exceeds the {} MiB limit",
+            MAX_GENESIS_FILE_BYTES / (1024 * 1024)
+        ));
+    }
     let genesis: LedgerState = serde_json::from_slice(&bytes)
         .map_err(|error| format!("cannot parse genesis JSON {path}: {error}"))?;
     if genesis.chain_id != expected_chain_id {
@@ -289,6 +305,18 @@ mod genesis_config_tests {
             .expect("system clock")
             .as_nanos();
         std::env::temp_dir().join(format!("fly-node-genesis-{}-{nonce}.json", process::id()))
+    }
+
+    #[test]
+    fn rejects_oversized_genesis_file_before_json_parsing() {
+        let path = temp_genesis_path();
+        let oversized = vec![b' '; (MAX_GENESIS_FILE_BYTES + 1) as usize];
+        fs::write(&path, oversized).expect("write oversized genesis fixture");
+
+        let error = load_genesis(path.to_str().expect("UTF-8 temp path"), "fly-testnet")
+            .expect_err("oversized genesis must be rejected");
+        assert!(error.contains("exceeds the 16 MiB limit"));
+        let _ = fs::remove_file(path);
     }
 
     #[test]
