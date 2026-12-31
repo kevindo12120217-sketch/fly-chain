@@ -55,6 +55,29 @@ for all configured seed addresses. Configure endpoints that intentionally
 share that certificate identity, or use a separately managed configuration
 when seeds have distinct identities. Do not disable certificate verification.
 
+## Genesis file
+
+The CLI requires `--genesis`. The file is UTF-8 JSON matching the
+`LedgerState` shape. Example for a test network:
+
+```json
+{
+  "chain_id": "fly-testnet",
+  "accounts": {
+    "fly1example": {
+      "balance": 1000000,
+      "nonce": 0
+    }
+  },
+  "fee_pool": 0
+}
+```
+
+Use integer amounts in the smallest FLY unit. Every node in the same network
+must receive byte-for-byte equivalent genesis semantics and the same validator
+set. Verify the genesis file hash through an authenticated out-of-band channel
+before starting nodes. Do not use the sample allocation for real funds.
+
 ## Provisioning requirements
 
 1. Generate private keys on the target node or in an approved secret manager.
@@ -73,8 +96,10 @@ when seeds have distinct identities. Do not disable certificate verification.
 
 ## Important limitations — B1 is not mainnet-ready
 
-- The CLI currently creates an empty genesis state. It does not load a
-  production genesis allocation/configuration file.
+- The CLI loads an explicit JSON genesis file and rejects a chain-ID mismatch.
+  Operators must still distribute and verify the genesis file and validator
+  public-key set out of band; the CLI does not provide a genesis ceremony or
+  signed configuration registry.
 - The node serves certified blocks; it does not produce blocks, run BFT rounds,
   accept transaction submission, or implement a mempool RPC.
 - Seed failover is ordered and sequential, not peer discovery, quorum-based
