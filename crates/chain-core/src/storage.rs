@@ -7,7 +7,7 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -23,6 +23,7 @@ struct PersistedSnapshot {
     format_version: u32,
     genesis_state: LedgerState,
     certified_blocks: Vec<CertifiedBlock>,
+    poisoned: bool,
 }
 
 #[derive(Debug)]
@@ -34,6 +35,8 @@ pub enum StorageError {
     Encoding(String),
     GenesisMismatch,
     InvalidBlock(BlockError),
+    UnsafePath,
+    PersistenceUncertain,
 }
 
 impl From<std::io::Error> for StorageError {
@@ -66,14 +69,31 @@ impl PersistentChain {
                 fs::create_dir_all(parent)?;
             }
         }
+
         let mut lock_options = OpenOptions::new();
         lock_options.create(true).read(true).write(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            lock_options.mode(0o600);
+            lock_options
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
         }
-        let lock_file = lock_options.open(&lock_path)?;
+        let lock_file = lock_options.open(&lock_path).map_err(|error| {
+            #[cfg(unix)]
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                return StorageError::UnsafePath;
+            }
+            StorageError::Io(error)
+        })?;
+        if !lock_file.metadata()?.is_file() {
+            return Err(StorageError::UnsafePath);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            lock_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
         fs2::FileExt::try_lock_exclusive(&lock_file).map_err(|error| {
             if error.kind() == std::io::ErrorKind::WouldBlock {
                 std::io::Error::new(
@@ -84,24 +104,60 @@ impl PersistentChain {
                 error
             }
         })?;
-        if !path.exists() {
-            let chain = Chain::from_genesis_state(genesis_state.clone());
-            let store = Self {
-                path,
-                _lock_file: lock_file,
-                genesis_state,
-                chain,
-                certified_blocks: Vec::new(),
-            };
-            store.persist(&store.certified_blocks)?;
-            return Ok(store);
-        }
 
-        let metadata = fs::metadata(&path)?;
+        let mut snapshot_options = OpenOptions::new();
+        snapshot_options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            snapshot_options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        }
+        let snapshot_file = match snapshot_options.open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let chain = Chain::from_genesis_state(genesis_state.clone());
+                let mut store = Self {
+                    path,
+                    _lock_file: lock_file,
+                    genesis_state,
+                    chain,
+                    certified_blocks: Vec::new(),
+                    poisoned: false,
+                };
+                let empty = store.certified_blocks.clone();
+                store.persist(&empty)?;
+                return Ok(store);
+            }
+            Err(error) => {
+                #[cfg(unix)]
+                if error.raw_os_error() == Some(libc::ELOOP) {
+                    return Err(StorageError::UnsafePath);
+                }
+                return Err(StorageError::Io(error));
+            }
+        };
+
+        // Inspect and read the same opened descriptor to avoid path-based
+        // metadata/read races and reject non-regular files without blocking.
+        let metadata = snapshot_file.metadata()?;
+        if !metadata.is_file() {
+            return Err(StorageError::UnsafePath);
+        }
         if metadata.len() > MAX_STORE_BYTES {
             return Err(StorageError::StoreTooLarge);
         }
-        let bytes = fs::read(&path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            snapshot_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        snapshot_file
+            .take(MAX_STORE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_STORE_BYTES {
+            return Err(StorageError::StoreTooLarge);
+        }
         if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
             return Err(StorageError::InvalidMagic);
         }
@@ -129,6 +185,7 @@ impl PersistentChain {
             genesis_state,
             chain,
             certified_blocks: snapshot.certified_blocks,
+            poisoned: false,
         })
     }
 
@@ -170,6 +227,9 @@ impl PersistentChain {
         certified: CertifiedBlock,
         validators: &ValidatorSet,
     ) -> Result<crate::BlockHash, StorageError> {
+        if self.poisoned {
+            return Err(StorageError::PersistenceUncertain);
+        }
         let mut next_chain = self.chain.clone();
         let hash = next_chain
             .append_certified_block(certified.clone(), validators)
@@ -214,7 +274,7 @@ impl PersistentChain {
         Ok(hashes)
     }
 
-    fn persist(&self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
+    fn persist(&mut self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
         let snapshot = PersistedSnapshot {
             format_version: 3,
             genesis_state: self.genesis_state.clone(),
@@ -245,21 +305,36 @@ impl PersistentChain {
             options.mode(0o600);
         }
         let mut file: File = options.open(&temp_path)?;
-        file.write_all(MAGIC)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
+        let write_result = file
+            .write_all(MAGIC)
+            .and_then(|_| file.write_all(&payload))
+            .and_then(|_| file.sync_all());
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temp_path);
+            return Err(StorageError::Io(error));
+        }
+        drop(file);
+
         if let Err(error) = fs::rename(&temp_path, &self.path) {
             let _ = fs::remove_file(&temp_path);
             return Err(StorageError::Io(error));
         }
 
-        if let Some(parent) = self.path.parent() {
-            if !parent.as_os_str().is_empty() {
-                if let Ok(directory) = File::open(parent) {
-                    let _ = directory.sync_all();
-                }
-            }
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        #[cfg(unix)]
+        if let Err(error) = File::open(parent).and_then(|directory| directory.sync_all()) {
+            // Rename may already have committed. Refuse further writes until
+            // the operator reopens and reconciles the durable snapshot.
+            self.poisoned = true;
+            return Err(StorageError::PersistenceUncertain);
         }
+        #[cfg(not(unix))]
+        let _ = parent;
+
         Ok(())
     }
 }
