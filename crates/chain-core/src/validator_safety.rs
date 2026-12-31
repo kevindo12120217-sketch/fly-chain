@@ -12,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier};
+use ed25519_dalek::{Signature, Signer, SigningKey};
 use fs2::FileExt as Fs2FileExt;
 use serde::{Deserialize, Serialize};
 
