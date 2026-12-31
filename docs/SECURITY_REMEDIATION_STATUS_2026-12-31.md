@@ -1,0 +1,45 @@
+# FLY CHAIN — Security remediation status (2026-12-31)
+
+Repository: `kevindo12120217-sketch/fly-chain`
+Branch: `security/production-readiness-roadmap`
+Review basis: source inspection of the branch at the time of this update. This is an engineering status note, not an independent audit or release approval.
+
+## Executive decision
+
+**NO-GO** for mainnet, real-value deposits, production validator signing, custody, or FLYUSD issuance. The branch contains meaningful source-level mitigations, but it does not implement a complete BFT consensus network, rollback-resistant remote signer, native hardware-backed mobile custody, independently evidenced reserves, or independent penetration testing.
+
+## Prior audit finding status
+
+| Finding | Current source observation | Status |
+|---|---|---|
+| FLY-001 — uncertified block append | `append_block` and `append_signed_block` are private helpers; public state advancement is through `append_certified_block`. | Mitigated at public crate API boundary; verify all internal callers and consensus integration before production. |
+| FLY-002 — validator anti-double-sign rollback | The local journal has an exclusive OS lock, private file permissions, monotonic vote ordering and signature validation. Local disk snapshots/clones can still roll it back. | Open; production blocker. |
+| FLY-003 — trusted recovery mutations | Workflow mutation methods are crate-private; council certificate paths exist. Internal callers still require a complete authenticated authorization boundary. | Partially mitigated; not production authority. |
+| FLY-004 — snapshot integrity | Snapshot state root is checked; `open_verified` additionally checks externally supplied height and app hash. | Partially mitigated; production callers must exclusively supply authenticated consensus commitments and handle rollback. |
+| FLY-005 — TLS handshake timeout | Client and server helpers set read/write handshake timeouts. | Source-level mitigation present; runtime DoS testing remains required. |
+| FLY-006 — mTLS validator identity | Validator-specific TLS helpers compare the peer leaf SHA-256 fingerprint with an expected trusted pin. | Partially mitigated; pin lifecycle, revocation, rotation and binding to active validator-set versions need operational proof. |
+| FLY-007 — CI supply chain | Checkout action is pinned to an immutable commit SHA and workflow permissions are read-only. Rust is installed from the mutable `stable` channel. | Partially mitigated; pin and maintain a tested toolchain version and review all action/tool dependencies. |
+| FLY-008 — complete BFT consensus | Static quorum-certificate verification exists, but no complete proposal/vote rounds, locking, view changes, validator-set transitions or production consensus integration. | Open; mainnet blocker. |
+| FLY-009 — production mobile wallet | Rust encrypted keystore exists; Android Keystore / iOS Keychain / Secure Enclave native custody and recovery/signing UX are not implemented. | Open; real-funds blocker. |
+| FLY-010 — FLYUSD reserve proof | Prototype arithmetic/attestation state exists, but no authenticated bank/custodian evidence or independent assurance. | Open; issuance must remain disabled. |
+
+## Latest P2P framing changes
+
+The P2P framing module now includes regression tests that assert:
+- an announced payload larger than the 2 MiB frame limit is rejected before payload decoding;
+- an in-limit announced payload with missing bytes is rejected as a length mismatch.
+
+These are source-level tests only until the workflow reports a successful run against the exact commit. They do not establish complete P2P security; peer authentication, resource controls, malformed-message fuzzing, and adversarial network tests remain necessary.
+
+## Required verification before B1 sign-off
+
+1. Run `cargo fmt --all -- --check`, `cargo test --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo audit` on the exact candidate commit; retain CI logs and dependency/audit outputs.
+2. Add parser and protocol fuzzing for P2P frames, block/certificate decoding, snapshot import, keystore files and recovery proposals.
+3. Run multi-process TLS/P2P adversarial tests: stalled handshakes, invalid pins, revoked/rotated certificates, oversized frames, peer churn, disconnect/reconnect and resource exhaustion.
+4. Verify that all externally reachable state-changing APIs require authenticated authorization and that snapshots are opened only against independently authenticated consensus commitments.
+5. Keep the local vote journal explicitly non-production until a reviewed rollback-resistant remote signer is integrated.
+6. Obtain external review of the full threat model and remediation evidence. Do not self-label source review as an independent audit.
+
+## Release boundary
+
+B1 can only be signed off for its explicitly scoped serving-node prototype after reproducible tests and operational checks pass. B1 sign-off must not be represented as mainnet readiness, a complete BFT network, production wallet security, or FLYUSD backing.
