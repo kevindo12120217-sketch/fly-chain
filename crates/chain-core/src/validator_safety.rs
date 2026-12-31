@@ -459,7 +459,7 @@ mod tests {
             ValidatorSafetyStore::open(&path, "fly-test", &key),
             Err(ValidatorSafetyError::InvalidFile)
         ));
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("safelock"));
     }
 
@@ -476,7 +476,7 @@ mod tests {
         assert_eq!(journal_mode, 0o600);
         assert_eq!(lock_mode, 0o600);
         drop(store);
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(lock_path);
     }
 
@@ -528,7 +528,7 @@ mod tests {
         drop(first);
         let second = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
         drop(second);
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(lock_path);
     }
 
@@ -550,7 +550,7 @@ mod tests {
                 Err(ValidatorSafetyError::ConflictingVote)
             );
         }
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
@@ -565,7 +565,7 @@ mod tests {
             .sign_vote(2, 1, VoteStep::Precommit, [7; 32], &key)
             .unwrap();
         assert_eq!(first, second);
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
@@ -592,7 +592,7 @@ mod tests {
         store
             .sign_vote(11, 0, VoteStep::Propose, [5; 32], &key)
             .unwrap();
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
@@ -624,7 +624,7 @@ mod tests {
             ValidatorSafetyStore::open(&path, "fly-test", &other_key),
             Err(ValidatorSafetyError::WrongValidator)
         ));
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
@@ -642,7 +642,7 @@ mod tests {
                 &Signature::from_bytes(&signature),
             )
             .unwrap();
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
@@ -665,7 +665,7 @@ mod tests {
             ValidatorSafetyStore::open(&path, "fly-test", &key),
             Err(ValidatorSafetyError::InvalidStoredSignature)
         ));
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(lock_path);
     }
 
@@ -682,7 +682,7 @@ mod tests {
         fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
         assert!(ValidatorSafetyStore::open(&path, "fly-test", &key).is_err());
 
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(lock_path);
     }
     #[test]
@@ -695,7 +695,7 @@ mod tests {
             store.sign_vote(1, 0, VoteStep::Prevote, [1; 32], &key),
             Err(ValidatorSafetyError::PersistenceUncertain)
         );
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]
@@ -728,7 +728,7 @@ mod tests {
         assert_eq!(reopened.recorded_votes().len(), 1);
 
         drop(reopened);
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(lock_path);
     }
 }
