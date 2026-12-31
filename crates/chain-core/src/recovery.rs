@@ -1043,7 +1043,7 @@ fn unique_recovery_temp_path(path: &std::path::Path) -> std::path::PathBuf {
         .unwrap_or_default()
         .as_nanos();
     name.push(format!(
-        ".{{}}.{{}}.{{}}.recovery-tmp",
+        ".{}.{}.{}.recovery-tmp",
         std::process::id(),
         timestamp,
         sequence
