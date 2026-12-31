@@ -1079,7 +1079,7 @@ impl PersistentRecoveryRegistry {
         Ok(())
     }
 
-    pub fn open_incident(
+    pub(crate) fn open_incident(
         &mut self,
         id: String,
         asset: String,
@@ -1089,7 +1089,7 @@ impl PersistentRecoveryRegistry {
         self.commit(|r| r.open_incident(id, asset, height, evidence))
     }
 
-    pub fn record_containment(
+    pub(crate) fn record_containment(
         &mut self,
         id: &str,
         scope: String,
@@ -1115,7 +1115,7 @@ impl PersistentRecoveryRegistry {
         Ok(hash)
     }
 
-    pub fn record_verification(
+    pub(crate) fn record_verification(
         &mut self,
         id: &str,
         evidence: [u8; 32],
@@ -1141,7 +1141,7 @@ impl PersistentRecoveryRegistry {
     }
 
     /// Persistently closes an incident after the registry's transition checks.
-    pub fn close_incident(
+    pub(crate) fn close_incident(
         &mut self,
         id: &str,
         evidence: [u8; 32],
@@ -1150,7 +1150,7 @@ impl PersistentRecoveryRegistry {
     }
 
     /// Persistently rejects an incident after the registry's transition checks.
-    pub fn reject_incident(
+    pub(crate) fn reject_incident(
         &mut self,
         id: &str,
         evidence: [u8; 32],
