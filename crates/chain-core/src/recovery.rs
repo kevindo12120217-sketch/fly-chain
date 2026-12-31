@@ -1081,11 +1081,19 @@ impl PersistentRecoveryRegistry {
             }
         }
         let temp = self.path.with_extension("recovery-tmp");
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temp)?;
+        match fs::remove_file(&temp) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(RecoveryStorageError::Io(error)),
+        }
+        let mut temp_options = OpenOptions::new();
+        temp_options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            temp_options.mode(0o600);
+        }
+        let mut file: File = temp_options.open(&temp)?;
         file.write_all(RECOVERY_STORE_MAGIC)?;
         file.write_all(&payload)?;
         file.sync_all()?;
@@ -1095,9 +1103,8 @@ impl PersistentRecoveryRegistry {
         }
         if let Some(parent) = self.path.parent() {
             if !parent.as_os_str().is_empty() {
-                if let Ok(directory) = File::open(parent) {
-                    let _ = directory.sync_all();
-                }
+                #[cfg(unix)]
+                File::open(parent)?.sync_all()?;
             }
         }
         Ok(())
@@ -1199,6 +1206,18 @@ mod persistent_tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("fly-recovery-{}-{stamp}.bin", std::process::id()))
+    }
+
+    #[test]
+    fn persistent_registry_rejects_a_second_process_lock() {
+        let path = temp_path();
+        let first = PersistentRecoveryRegistry::open(&path).unwrap();
+        let second = PersistentRecoveryRegistry::open(&path);
+        assert!(matches!(second, Err(RecoveryStorageError::Io(_))));
+        drop(first);
+        assert!(PersistentRecoveryRegistry::open(&path).is_ok());
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
     }
 
     #[test]
