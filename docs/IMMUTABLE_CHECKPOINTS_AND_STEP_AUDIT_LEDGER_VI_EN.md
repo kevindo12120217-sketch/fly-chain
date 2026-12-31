@@ -84,7 +84,7 @@ No result may be changed to PASS without a linked exact-commit log or report.
 |---|---|---|---|
 | S-00 | Establish baseline and immutable restore ledger | RECORDED; this document | Commit SHA and restore procedure available |
 | S-01 | Re-audit B1 source and reconcile every finding with current code | IN PROGRESS | Source trace, exact-commit CI, test/fuzz/adversarial evidence, findings disposition |
-| S-01A | Bound local genesis configuration input before JSON parsing | PLANNED; pre-change checkpoint C-006 | 16 MiB hard cap, regression test, exact-commit CI and review |
+| S-01A | Bound local genesis configuration input before JSON parsing | IMPLEMENTED; AUDIT PENDING | 16 MiB hard cap and regression test added; exact-commit CI and review still required |
 | S-02 | Remediate the highest-priority B1 blocker | NOT STARTED | S-01 audit identifies a bounded fix; regression tests and audit pass |
 | S-03+ | Continue one bounded remediation at a time | BLOCKED until prior step passes | Each step independently tested, audited and checkpointed |
 
@@ -94,7 +94,10 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - **Target:** `crates/chain-core/src/bin/fly-node.rs`.
 - **Finding under review:** `load_genesis` currently reads the entire operator-supplied genesis file with `fs::read` before parsing. This has no explicit application-level input bound and can allocate in proportion to an unexpectedly large local configuration file.
 - **Planned bounded remediation:** read at most 16 MiB + 1 byte and reject larger input before JSON deserialization; add a regression test for oversized input. This is a local startup/configuration hardening measure, not a remote-network vulnerability claim.
-- **Gate:** do not start another implementation step until exact-commit CI and code review evidence are recorded. Current test state: NOT RUN.
+- **Implementation commit:** `98de9bbcfef675415196f416a98eee0c1aba4558`.
+- **Change:** `load_genesis` now reads at most 16 MiB + 1 byte and rejects oversized files before JSON parsing; a regression test checks the oversized-file rejection.
+- **Validation:** NOT RUN in a Rust toolchain in this session. GitHub Actions workflow/status lookup returned no runs for the checkpoint commit; no test, Clippy, or cargo-audit PASS is claimed.
+- **Gate:** S-01A remains AUDIT PENDING. Do not start S-01B or any subsequent implementation step until exact-commit checks and code review evidence are recorded.
 
 ## 7. Scope and release safety
 
@@ -109,3 +112,5 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - 2026-12-31: Initial checkpoint ledger created. Baseline commit C-005 recorded. B1 remains NOT SIGNED OFF; all evidence fields start as NOT VERIFIED.
 
 - 2026-12-31: S-01A pre-change checkpoint C-006 recorded at `9a42ed1014b1d609154da28add52c782ca857990`; identified unbounded local genesis-file read for bounded remediation.
+
+- 2026-12-31: S-01A implementation committed as `98de9bbcfef675415196f416a98eee0c1aba4558`; verification remains pending.
