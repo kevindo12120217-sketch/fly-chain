@@ -33,17 +33,32 @@ fn usage() {
 }
 
 fn parse_hex32(value: &str, label: &str) -> Result<[u8; 32], String> {
-    if value.len() != 64 {
+    let input = value.as_bytes();
+    if input.len() != 64 {
         return Err(format!(
             "{label} must contain exactly 64 hexadecimal characters"
         ));
     }
-    let mut bytes = [0u8; 32];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&value[index * 2..index * 2 + 2], 16)
-            .map_err(|_| format!("{label} contains non-hexadecimal characters"))?;
+
+    fn nibble(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
     }
-    Ok(bytes)
+
+    let mut output = [0u8; 32];
+    for (index, byte) in output.iter_mut().enumerate() {
+        let high = nibble(input[index * 2]);
+        let low = nibble(input[index * 2 + 1]);
+        *byte = match (high, low) {
+            (Some(high), Some(low)) => (high << 4) | low,
+            _ => return Err(format!("{label} contains non-hexadecimal characters")),
+        };
+    }
+    Ok(output)
 }
 
 fn read_certificates(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
@@ -274,6 +289,24 @@ mod genesis_config_tests {
             .expect("system clock")
             .as_nanos();
         std::env::temp_dir().join(format!("fly-node-genesis-{}-{nonce}.json", process::id()))
+    }
+
+    #[test]
+    fn parses_hex32_case_insensitively() {
+        let parsed = parse_hex32(
+            "0123456789abcdef".repeat(4).as_str(),
+            "test value",
+        )
+        .expect("valid hex");
+        assert_eq!(parsed[0], 0x01);
+        assert_eq!(parsed[1], 0x23);
+        assert_eq!(parsed[31], 0xef);
+    }
+
+    #[test]
+    fn rejects_non_ascii_hex_without_panicking() {
+        let invalid = "é".repeat(32);
+        assert!(parse_hex32(&invalid, "test value").is_err());
     }
 
     #[test]
