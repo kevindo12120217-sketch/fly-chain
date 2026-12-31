@@ -1,3 +1,7 @@
+## Latest CI and remediation (2026-12-31)
+
+Run `52989164616`: formatting **passed**, workspace tests **passed**, Clippy **failed**, dependency audit **skipped**. Clippy identified deprecated rustls Ring provider calls (post-quantum support warning) and one remaining cloned-ref-to-slice test. The code now selects rustls AWS-LC provider and feature, and fixes the test clone. A new exact-head CI run must confirm API compatibility, compilation, TLS tests, Clippy, and dependency audit. No clean audit is claimed yet.
+
 ## Follow-up CI result — formatting gate (2026-12-31)
 
 Run `52989033228` failed at `cargo fmt --all -- --check` on merge commit `9bd509555d856f7911870952be5f2a758a07bbdf`. The runner identified only formatting diffs in storage imports, sync helper spacing, and the rustls verifier builder chain; all later checks were skipped. The three formatting corrections were committed as `f7bc1146123c7efefd9a78eaeee878a44f261c88`, `4d513cd5095fa163e8031b61f6fe4ff126477b9b`, and `f970fb825c005ab97bd43cb05fcd6c3af21b6d47`. A fresh CI run on the latest exact head is still required; no test, Clippy, or dependency audit pass is claimed.
