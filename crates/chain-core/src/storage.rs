@@ -44,6 +44,9 @@ impl From<std::io::Error> for StorageError {
 
 pub struct PersistentChain {
     path: PathBuf,
+    // Keep an exclusive OS-level lock for the lifetime of this store. This
+    // prevents two node processes from independently mutating one snapshot.
+    _lock_file: File,
     genesis_state: LedgerState,
     chain: Chain,
     certified_blocks: Vec<CertifiedBlock>,
@@ -57,10 +60,35 @@ impl PersistentChain {
         validators: &ValidatorSet,
     ) -> Result<Self, StorageError> {
         let path = path.as_ref().to_path_buf();
+        let lock_path = path.with_extension("flychain.lock");
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let mut lock_options = OpenOptions::new();
+        lock_options.create(true).read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            lock_options.mode(0o600);
+        }
+        let lock_file = lock_options.open(&lock_path)?;
+        fs2::FileExt::try_lock_exclusive(&lock_file).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::WouldBlock {
+                std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "chain store is already open by another process",
+                )
+            } else {
+                error
+            }
+        })?;
         if !path.exists() {
             let chain = Chain::from_genesis_state(genesis_state.clone());
             let store = Self {
                 path,
+                _lock_file: lock_file,
                 genesis_state,
                 chain,
                 certified_blocks: Vec::new(),
@@ -97,6 +125,7 @@ impl PersistentChain {
 
         Ok(Self {
             path,
+            _lock_file: lock_file,
             genesis_state,
             chain,
             certified_blocks: snapshot.certified_blocks,
@@ -344,6 +373,25 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn refuses_second_writer_for_same_store_path() {
+        let path = temp_path("exclusive-lock");
+        let (genesis, _, set, _) = setup();
+        let first = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let second = PersistentChain::open(&path, genesis, &set);
+        assert!(matches!(
+            second,
+            Err(StorageError::Io(ref error))
+                if error.kind() == std::io::ErrorKind::WouldBlock
+        ));
+        drop(first);
+        let reopened = PersistentChain::open(&path, LedgerState::new("fly-store-test"), &set);
+        assert!(reopened.is_ok(), "lock should be released when store drops");
+        drop(reopened);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+        let _ = fs::remove_file(path);
+    }
+
     #[test]
     fn persisted_chain_snapshot_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
