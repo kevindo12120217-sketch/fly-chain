@@ -90,3 +90,14 @@ Result: **SUCCESS**.
 - `cargo audit`: PASS (workflow step completed successfully; no audit finding caused failure).
 
 This exact-head run includes the bounded genesis-file input change at `98de9bbcfef675415196f416a98eee0c1aba4558`, so S-01A's listed automated Rust gates are now verified at this descendant commit. This is not an independent security audit. Fuzzing, adversarial TLS/P2P testing, authenticated snapshot/authorization review and external review remain outstanding. S-01 overall remains IN PROGRESS / NOT SIGNED OFF.
+
+
+## Validator journal regression-test update — 2026-12-31
+
+Added two focused regression tests in commit `6691862fc0a07866767ced2f7b249feae30fa77e`:
+- Mutating a persisted vote signature must cause journal reopen to return `InvalidStoredSignature`.
+- Truncating a persisted journal must cause reopen to fail closed.
+
+A formatting-only correction followed in `de53d07ed06553cf5e8beafd0af2eda4acd1876f`. Exact-head CI run `52990704366`, job `164072296919`, tested `de53d07ed06553cf5e8beafd0af2eda4acd1876f` and completed SUCCESS: formatting PASS, workspace tests PASS (including both new regression tests), Clippy PASS, and `cargo audit --deny warnings` PASS.
+
+These tests verify corruption detection and fail-closed parsing for the local journal. They do **not** mitigate disk snapshot/clone rollback, do not establish a monotonic trusted counter, and do not wire the journal into a complete BFT signing path. FLY-002 remains OPEN / production blocker.
