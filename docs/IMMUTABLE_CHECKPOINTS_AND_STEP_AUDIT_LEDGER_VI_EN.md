@@ -84,10 +84,19 @@ No result may be changed to PASS without a linked exact-commit log or report.
 |---|---|---|---|
 | S-00 | Establish baseline and immutable restore ledger | RECORDED; this document | Commit SHA and restore procedure available |
 | S-01 | Re-audit B1 source and reconcile every finding with current code | IN PROGRESS | Source trace, exact-commit CI, test/fuzz/adversarial evidence, findings disposition |
+| S-01A | Bound local genesis configuration input before JSON parsing | PLANNED; pre-change checkpoint C-006 | 16 MiB hard cap, regression test, exact-commit CI and review |
 | S-02 | Remediate the highest-priority B1 blocker | NOT STARTED | S-01 audit identifies a bounded fix; regression tests and audit pass |
 | S-03+ | Continue one bounded remediation at a time | BLOCKED until prior step passes | Each step independently tested, audited and checkpointed |
 
-## 6. Scope and release safety
+## 6. S-01A pre-change checkpoint
+
+- **Checkpoint C-006 / S-01A starting source:** `9a42ed1014b1d609154da28add52c782ca857990`.
+- **Target:** `crates/chain-core/src/bin/fly-node.rs`.
+- **Finding under review:** `load_genesis` currently reads the entire operator-supplied genesis file with `fs::read` before parsing. This has no explicit application-level input bound and can allocate in proportion to an unexpectedly large local configuration file.
+- **Planned bounded remediation:** read at most 16 MiB + 1 byte and reject larger input before JSON deserialization; add a regression test for oversized input. This is a local startup/configuration hardening measure, not a remote-network vulnerability claim.
+- **Gate:** do not start another implementation step until exact-commit CI and code review evidence are recorded. Current test state: NOT RUN.
+
+## 7. Scope and release safety
 
 - B1 sign-off is limited to its explicit serving-node milestone. It is not a claim of complete BFT consensus or Mainnet readiness.
 - Keep Mainnet disabled. Do not accept real-value deposits, provide production custody, or enable FLYUSD mint/redeem.
@@ -95,6 +104,8 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - KYC identity data must remain off-chain and separate from wallet signing keys.
 - Do not claim an independent audit based on internal source inspection or passing CI alone.
 
-## 7. Change log
+## 8. Change log
 
 - 2026-12-31: Initial checkpoint ledger created. Baseline commit C-005 recorded. B1 remains NOT SIGNED OFF; all evidence fields start as NOT VERIFIED.
+
+- 2026-12-31: S-01A pre-change checkpoint C-006 recorded at `9a42ed1014b1d609154da28add52c782ca857990`; identified unbounded local genesis-file read for bounded remediation.
