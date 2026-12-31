@@ -274,8 +274,8 @@ mod tests {
     };
 
     use crate::{
-        address_from_public_key, auth::signing_bytes, AccountState, SignedBlock,
-        SignedTransaction, Transaction, ValidatorSet,
+        address_from_public_key, auth::signing_bytes, AccountState, SignedBlock, SignedTransaction,
+        Transaction, ValidatorSet,
     };
 
     fn temp_path(label: &str) -> PathBuf {
