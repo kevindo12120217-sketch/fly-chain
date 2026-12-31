@@ -23,7 +23,6 @@ struct PersistedSnapshot {
     format_version: u32,
     genesis_state: LedgerState,
     certified_blocks: Vec<CertifiedBlock>,
-    poisoned: bool,
 }
 
 #[derive(Debug)]
@@ -53,6 +52,9 @@ pub struct PersistentChain {
     genesis_state: LedgerState,
     chain: Chain,
     certified_blocks: Vec<CertifiedBlock>,
+    // A directory-sync failure after rename leaves durability uncertain.
+    // Refuse subsequent appends until the store is reopened and reconciled.
+    poisoned: bool,
 }
 
 impl PersistentChain {
