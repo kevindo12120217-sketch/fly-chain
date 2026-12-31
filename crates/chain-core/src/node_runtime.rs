@@ -705,4 +705,29 @@ mod tls_node_integration_tests {
             .expect("listener thread")
             .expect("clean listener shutdown");
     }
+    
+    #[test]
+    fn client_rejects_valid_ca_certificate_with_wrong_validator_pin() {
+        let (server_tls, client_tls, server_pin, _client_pin) = test_tls_configs();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind listener");
+        let address = listener.local_addr().expect("listener address");
+        let server = thread::spawn(move || {
+            let (socket, _) = listener.accept().expect("accept client");
+            accept_tls(socket, server_tls).expect("complete mutual TLS handshake");
+        });
+
+        let socket = TcpStream::connect_timeout(&address, Duration::from_secs(2))
+            .expect("connect to test TLS endpoint");
+        let wrong_pin = [0xA5; 32];
+        assert_ne!(wrong_pin, server_pin);
+        let result = crate::tls_transport::connect_tls_for_validator(
+            socket,
+            client_tls,
+            crate::server_name("localhost").expect("valid server name"),
+            wrong_pin,
+        );
+        assert!(result.is_err(), "a CA-valid but unpinned leaf must be rejected");
+        server.join().expect("TLS server thread");
+    }
+
 }
