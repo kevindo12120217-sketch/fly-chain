@@ -962,6 +962,9 @@ const MAX_RECOVERY_STORE_BYTES: u64 = 16 * 1024 * 1024;
 pub struct PersistentRecoveryRegistry {
     path: std::path::PathBuf,
     registry: RecoveryRegistry,
+    // Held for the lifetime of the store so separate processes cannot race
+    // snapshot reads, updates, or atomic renames for the same path.
+    _lock_file: std::fs::File,
 }
 
 #[derive(Debug)]
@@ -983,11 +986,31 @@ impl From<std::io::Error> for RecoveryStorageError {
 impl PersistentRecoveryRegistry {
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, RecoveryStorageError> {
         use std::fs;
+        use fs2::FileExt;
+        use std::fs::{self, OpenOptions};
+
         let path = path.as_ref().to_path_buf();
+        let lock_path = path.with_extension("recovery-lock");
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        let mut lock_options = OpenOptions::new();
+        lock_options.create(true).read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            lock_options.mode(0o600);
+        }
+        let lock_file = lock_options.open(&lock_path)?;
+        lock_file.lock_exclusive()?;
+
         if !path.exists() {
             let store = Self {
                 path,
                 registry: RecoveryRegistry::default(),
+                _lock_file: lock_file,
             };
             store.persist(&store.registry)?;
             return Ok(store);
@@ -1015,6 +1038,7 @@ impl PersistentRecoveryRegistry {
         Ok(Self {
             path,
             registry: snapshot.registry,
+            _lock_file: lock_file,
         })
     }
 
