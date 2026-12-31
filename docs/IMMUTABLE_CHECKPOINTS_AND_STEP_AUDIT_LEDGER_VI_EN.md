@@ -41,7 +41,7 @@ For every engineering step:
 | C-004 | `77a9db4da9cff85fb91aca649b2ae10625bfa8f2` | Dual-network customer launch plan | Source snapshot preserved; CI not established |
 | C-005 | `9527be46eaaf03df61cb48afdd39dfc4e5da2a8c` | Multilingual wallet, custody options, KYC and 12-phase roadmap | Source snapshot preserved; push workflow query returned no runs |
 | C-006 | `9a42ed1014b1d609154da28add52c782ca857990` | S-01A pre-change source checkpoint | Preserved before genesis input-bound change |
-| C-007 | `98de9bbcfef675415196f416a98eee0c1aba4558` | S-01A implementation: bounded genesis file read + regression test | Source committed; tests/CI not verified |
+| C-007 | `98de9bbcfef675415196f416a98eee0c1aba4558` | S-01A implementation: bounded genesis file read + regression test | Included in exact-head CI run `52989937280` on descendant `95c9c19`; four Rust gates PASS |
 
 These commits are historical checkpoints, not claims that their contents passed tests.
 
@@ -86,7 +86,7 @@ No result may be changed to PASS without a linked exact-commit log or report.
 |---|---|---|---|
 | S-00 | Establish baseline and immutable restore ledger | RECORDED; this document | Commit SHA and restore procedure available |
 | S-01 | Re-audit B1 source and reconcile every finding with current code | IN PROGRESS | Source trace, exact-commit CI, test/fuzz/adversarial evidence, findings disposition |
-| S-01A | Bound local genesis configuration input before JSON parsing | IMPLEMENTED; AUDIT PENDING | 16 MiB hard cap and regression test added; exact-commit CI and review still required |
+| S-01A | Bound local genesis configuration input before JSON parsing | IMPLEMENTED; AUTOMATED GATES VERIFIED | 16 MiB hard cap and regression test; exact-head descendant CI `52989937280` PASS; independent review and broader B1 security gates remain open |
 | S-02 | Remediate the highest-priority B1 blocker | NOT STARTED | S-01 audit identifies a bounded fix; regression tests and audit pass |
 | S-03+ | Continue one bounded remediation at a time | BLOCKED until prior step passes | Each step independently tested, audited and checkpointed |
 
@@ -127,3 +127,8 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - 2026-12-31: CI run `52989033228` on PR merge commit `9bd509555d856f7911870952be5f2a758a07bbdf` failed at `cargo fmt --all -- --check`; workspace tests, Clippy and cargo-audit were skipped. The log identified formatting-only diffs in `storage.rs`, `sync.rs` and `tls_transport.rs`. Applied the corresponding rustfmt-equivalent edits in commits `f7bc1146123c7efefd9a78eaeee878a44f261c88`, `4d513cd5095fa163e8031b61f6fe4ff126477b9b`, and `f970fb825c005ab97bd43cb05fcd6c3af21b6d47`. These are source formatting fixes only; no new test result is claimed. Fresh exact-head CI remains required.
 
 - 2026-12-31: Exact-head CI run `52989164616` passed formatting and all workspace tests, then failed Clippy. New diagnostics: rustls `ring::default_provider()` is deprecated because it lacks post-quantum algorithms (3 sites), and one remaining `oversized.clone()` in `application.rs` test. Remediation committed: switch rustls feature/provider to AWS-LC (`fbb20db0235f79725b318ad2f86ad948935fb212`, `da2595fe5664708eac53a0ce52aa5a20369485aa`) and use `std::slice::from_ref` in the remaining test (`6841a804f253be108d065b9bed0d9a6d93c39b05`). This changes the selected TLS crypto provider and requires fresh compilation plus TLS tests; it is not yet validated.
+
+
+- 2026-12-31: Exact-head PR CI run `52989937280`, job `164069696820`, tested head `95c9c19d2f30c6bf44fdf0c50fc48d5cacb512c9` and completed SUCCESS. Formatting, full workspace tests, Clippy with warnings denied, RustSec tool installation and cargo-audit all completed successfully. This descendant includes S-01A. S-01A automated Rust gates are VERIFIED; this does not close the broader S-01/B1 audit. Fuzzing, adversarial TLS/P2P tests, authenticated authorization/snapshot review, rollback-resistant validator signing and independent external review remain outstanding.
+
+- 2026-12-31: Fixed two Clippy failures on the way to the successful exact-head run: commit `d1bc3f86303451fcae696c967a32c9fc0ec2dbd7` uses `str::len()` for byte length, and commit `95c9c19d2f30c6bf44fdf0c50fc48d5cacb512c9` marks two intentionally unused client identity path bindings in the two-process TLS integration test. CI run `52989937280` verifies these changes.
