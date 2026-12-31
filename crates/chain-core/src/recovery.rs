@@ -1271,9 +1271,15 @@ impl PersistentRecoveryRegistry {
             temp_options.mode(0o600);
         }
         let mut file: File = temp_options.open(&temp)?;
-        file.write_all(RECOVERY_STORE_MAGIC)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
+        let write_result = file
+            .write_all(RECOVERY_STORE_MAGIC)
+            .and_then(|_| file.write_all(&payload))
+            .and_then(|_| file.sync_all());
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temp);
+            return Err(RecoveryStorageError::Io(error));
+        }
+        drop(file);
         if let Err(error) = fs::rename(&temp, &self.path) {
             let _ = fs::remove_file(&temp);
             return Err(RecoveryStorageError::Io(error));
