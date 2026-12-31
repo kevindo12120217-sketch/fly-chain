@@ -66,7 +66,11 @@ static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 fn unique_temporary_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    name.push(format!(".{}.{}.safetmp", std::process::id(), sequence));
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    name.push(format!(".{}.{}.{}.safetmp", std::process::id(), timestamp, sequence));
     path.with_file_name(name)
 }
 
