@@ -1,8 +1,10 @@
-//! Deterministic state-transition prototype for FLY CHAIN.
+//! FLY CHAIN research prototype: deterministic ledger, signed transactions,
+//! certified-block verification, persistent replay, and authenticated TLS P2P.
 //!
-//! The prototype has an Ed25519 transaction-authentication path and hash-linked
-//! block execution, but no wallet key management, peer networking, consensus,
-//! persistent storage, or privacy proofs. Never use for real assets.
+//! The node runtime currently supports serving and syncing certified blocks
+//! between configured peers. It does not implement live BFT block production,
+//! transaction submission over P2P, production key custody, privacy proofs, or
+//! rollback-resistant storage. Do not use this prototype for real assets.
 
 pub mod application;
 pub mod auth;
