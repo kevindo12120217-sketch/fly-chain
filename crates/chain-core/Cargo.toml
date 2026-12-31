@@ -21,3 +21,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 [[bin]]
 name = "fly-node"
 path = "src/bin/fly-node.rs"
+
+[dev-dependencies]
+rcgen = "0.13"
