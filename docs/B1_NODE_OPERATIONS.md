@@ -117,8 +117,13 @@ before starting nodes. Do not use the sample allocation for real funds.
   authority by itself. Keep the pin-to-validator registry authoritative.
 - Local filesystem snapshots are not rollback-resistant. A copied or restored
   old data volume can roll back local state.
-- No multi-process network acceptance test or external penetration test has
-  been completed for this runtime.
+- An automated two-process acceptance test now launches independent `fly-node`
+  processes with separate stores and ephemeral mutual-TLS identities. It starts
+  the syncing node before its seed, verifies retry/reconnect, syncs a
+  quorum-certified block, gracefully stops both processes, and reopens the
+  destination store to verify replay. This is a localhost CI test, not a
+  multi-host, adversarial-network, or production-scale test.
+- No independent external penetration test has been completed for this runtime.
 
 Do not use this prototype to custody real assets, issue FLYUSD, or advertise a
 production blockchain. Those gates are tracked in
