@@ -973,6 +973,7 @@ pub enum RecoveryStorageError {
     InvalidMagic,
     UnsupportedVersion(u32),
     StoreTooLarge,
+    UnsafePath,
     Encoding(String),
     Recovery(RecoveryError),
 }
@@ -1003,20 +1004,39 @@ impl PersistentRecoveryRegistry {
             lock_options.mode(0o600);
         }
         let lock_file = lock_options.open(&lock_path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            lock_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
         lock_file.lock_exclusive()?;
 
-        if !path.exists() {
-            let store = Self {
-                path,
-                registry: RecoveryRegistry::default(),
-                _lock_file: lock_file,
-            };
-            store.persist(&store.registry)?;
-            return Ok(store);
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(RecoveryStorageError::UnsafePath);
+            }
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let store = Self {
+                    path,
+                    registry: RecoveryRegistry::default(),
+                    _lock_file: lock_file,
+                };
+                store.persist(&store.registry)?;
+                return Ok(store);
+            }
+            Err(error) => return Err(RecoveryStorageError::Io(error)),
+        };
+        if !metadata.is_file() {
+            return Err(RecoveryStorageError::UnsafePath);
         }
-        let metadata = fs::metadata(&path)?;
         if metadata.len() > MAX_RECOVERY_STORE_BYTES {
             return Err(RecoveryStorageError::StoreTooLarge);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
         }
         let bytes = fs::read(&path)?;
         if bytes.len() < RECOVERY_STORE_MAGIC.len()
