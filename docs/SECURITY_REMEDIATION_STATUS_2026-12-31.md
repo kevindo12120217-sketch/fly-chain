@@ -33,6 +33,17 @@ Review basis: source inspection of the branch at the time of this update. This i
 
 **Audit disposition:** IMPLEMENTED — NOT VERIFIED. Source diff inspected. No exact-commit Rust test, formatting, Clippy, or cargo-audit result has been obtained. GitHub Actions lookup returned no workflow runs for the implementation commit. Do not mark this finding closed until those checks pass and the diff is independently reviewed.
 
+## CI verification evidence — PR #3 (2026-12-31)
+
+Workflow run: `52988002057`; job: `164063257065`; tested PR merge commit: `ba648e28f63a83ea9e771b1a96584c4bbcec8f0e`; PR head at that run: `a980ed918635a54af3abedc80716c6ff92734a24`.
+
+- `cargo fmt --all -- --check`: PASS.
+- `cargo test --workspace --all-targets`: PASS. The log includes the new oversized-genesis regression test passing (fly-node: 5/5), and workspace tests passed, including the two-process sync integration test.
+- `cargo clippy --workspace --all-targets -- -D warnings`: FAIL at `crates/merchant-payments/src/lib.rs:64`, lint `clippy::too_many_arguments` on `PaymentInvoice::new` (8 arguments).
+- `cargo audit --deny warnings`: SKIPPED because the job stopped after Clippy failed. No dependency-audit result is available from this run.
+
+**Follow-up fix:** commit `0339d9c17f3020cd38e7cc9c4149a60cb8b1aad3` adds a local documented Clippy allowance to this existing public constructor, preserving its current call signature. This is a lint/API-compatibility adjustment, not a security vulnerability fix. A fresh CI run on this exact head is required to verify Clippy and execute cargo-audit. S-01A remains NOT VERIFIED until that run succeeds and the required security review evidence is recorded.
+
 ## Latest P2P framing changes
 
 The P2P framing and TCP transport modules now include regression tests that assert:
