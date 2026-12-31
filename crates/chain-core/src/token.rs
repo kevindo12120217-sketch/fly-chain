@@ -40,6 +40,7 @@ pub struct TokenRegistry {
     frozen_tokens: BTreeSet<String>,
 }
 
+#[allow(dead_code)] // Token mutations are not yet connected to authenticated consensus execution.
 impl TokenRegistry {
     /// Return a read-only token definition. Mutations must go through guarded registry methods.
     pub fn get_token(&self, token_id: &str) -> Option<&TokenDefinition> {
