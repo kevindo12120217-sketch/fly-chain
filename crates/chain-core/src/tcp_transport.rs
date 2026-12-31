@@ -144,4 +144,40 @@ mod tests {
             Err(TcpTransportError::HandshakeRejected)
         );
     }
+
+    struct HeaderOnlyReader {
+        header: [u8; HEADER_BYTES],
+        position: usize,
+    }
+
+    impl Read for HeaderOnlyReader {
+        fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+            if self.position == self.header.len() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "payload must not be read",
+                ));
+            }
+            let count = output.len().min(self.header.len() - self.position);
+            output[..count]
+                .copy_from_slice(&self.header[self.position..self.position + count]);
+            self.position += count;
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn rejects_oversized_transport_frame_before_reading_payload() {
+        let mut header = [0u8; HEADER_BYTES];
+        header[..4].copy_from_slice(MAGIC);
+        header[4..6].copy_from_slice(&P2P_PROTOCOL_VERSION.to_le_bytes());
+        header[6..10].copy_from_slice(&((MAX_FRAME_BYTES as u32) + 1).to_le_bytes());
+        let mut reader = HeaderOnlyReader { header, position: 0 };
+
+        assert_eq!(
+            read_message_io(&mut reader),
+            Err(TcpTransportError::FrameTooLarge)
+        );
+        assert_eq!(reader.position, HEADER_BYTES);
+    }
 }
