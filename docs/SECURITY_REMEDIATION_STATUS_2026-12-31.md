@@ -146,3 +146,10 @@ After the exact-head CI pass above, source inspection of `crates/chain-core/src/
 - The consensus module explicitly disclaims production consensus; therefore a local journal unit test cannot establish production validator signing safety.
 
 **Disposition:** no production anti-rollback integration was attempted. Introducing a fake/local witness would create false assurance; introducing a network protocol without an operator-selected, independently provisioned trust service would also be unsafe. Before implementation, the design must specify the witness trust root and deployment owner, validator/chain namespace, authenticated atomic compare-and-advance protocol, idempotency and crash-recovery semantics, timeout/availability policy, key rotation and recovery, and adversarial test environment. Production signing must remain disabled until an actual provider is provisioned and independently reviewed. FLY-002 remains OPEN.
+
+
+## FLY-002 witness protocol design checkpoint — 2026-12-31
+
+Created design document: `docs/FLY-002_TRUSTED_MONOTONIC_WITNESS_PROTOCOL_V1_VI.md` (commit `b68d1ae961c7dad5b2049ec4a6a9161562931896`). It specifies the trust boundary, chain/validator/validator-set namespace, authenticated atomic compare-and-advance, reserve-before-sign, signed receipts, idempotent retry, fail-closed behavior, crash recovery, witness HA/anti-rollback requirements, and adversarial acceptance tests.
+
+This is **DESIGN ONLY**. No witness provider, trust root, deployment topology, SLA, HSM/remote signer, or staging endpoint is provisioned or selected in the repository. No production adapter or signer integration was added. The design itself has not received independent protocol review or implementation testing. FLY-002 remains OPEN / production blocker; validator signing remains disabled for production use.
