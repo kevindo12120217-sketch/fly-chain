@@ -1378,6 +1378,21 @@ mod persistent_tests {
     }
 
     #[test]
+    fn stale_recovery_temp_file_is_preserved_and_does_not_block_open() {
+        let path = temp_path();
+        let stale_temp = path.with_extension("recovery-tmp");
+        fs::write(&stale_temp, b"preserve-recovery-temp").unwrap();
+
+        let store = PersistentRecoveryRegistry::open(&path).unwrap();
+        assert_eq!(fs::read(&stale_temp).unwrap(), b"preserve-recovery-temp");
+        drop(store);
+
+        let _ = fs::remove_file(&stale_temp);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
+    }
+
+    #[test]
     fn persistent_registry_rejects_a_second_process_lock() {
         let path = temp_path();
         let first = PersistentRecoveryRegistry::open(&path).unwrap();
