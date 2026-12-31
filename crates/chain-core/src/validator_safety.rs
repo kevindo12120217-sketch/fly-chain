@@ -96,6 +96,7 @@ pub enum ValidatorSafetyError {
     Encoding(String),
 }
 
+#[allow(dead_code)] // Safety journal is not yet wired into a complete BFT signing path.
 pub struct ValidatorSafetyStore {
     path: PathBuf,
     chain_id: String,
@@ -105,6 +106,7 @@ pub struct ValidatorSafetyStore {
     _lock_file: File,
 }
 
+#[allow(dead_code)] // Kept as a standalone prototype until consensus integration is reviewed.
 impl ValidatorSafetyStore {
     /// Open or initialize the durable safety journal for one validator key.
     pub(crate) fn open(
