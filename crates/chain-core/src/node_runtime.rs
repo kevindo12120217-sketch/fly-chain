@@ -566,7 +566,6 @@ mod background_sync_tests {
     }
 }
 
-
 #[cfg(test)]
 mod tls_node_integration_tests {
     use super::*;
