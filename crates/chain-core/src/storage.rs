@@ -252,6 +252,9 @@ impl PersistentChain {
         certified: Vec<CertifiedBlock>,
         validators: &ValidatorSet,
     ) -> Result<Vec<crate::BlockHash>, StorageError> {
+        if self.poisoned {
+            return Err(StorageError::PersistenceUncertain);
+        }
         if certified.is_empty() {
             return Ok(Vec::new());
         }
@@ -326,7 +329,7 @@ impl PersistentChain {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         #[cfg(unix)]
-        if let Err(error) = File::open(parent).and_then(|directory| directory.sync_all()) {
+        if File::open(parent).and_then(|directory| directory.sync_all()).is_err() {
             // Rename may already have committed. Refuse further writes until
             // the operator reopens and reconciles the durable snapshot.
             self.poisoned = true;
@@ -424,6 +427,109 @@ mod tests {
             },
             certificates,
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_rejects_symlink_lock_path() {
+        use std::os::unix::fs::symlink;
+
+        let path = temp_path("symlink-lock");
+        let lock_path = path.with_extension("flychain.lock");
+        let target = temp_path("lock-target");
+        fs::write(&target, b"do-not-touch").unwrap();
+        symlink(&target, &lock_path).unwrap();
+        let (genesis, _, validators, _) = setup();
+
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &validators),
+            Err(StorageError::UnsafePath)
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"do-not-touch");
+
+        let _ = fs::remove_file(lock_path);
+        let _ = fs::remove_file(target);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_rejects_symlink_snapshot_path() {
+        use std::os::unix::fs::symlink;
+
+        let path = temp_path("symlink-snapshot");
+        let target = temp_path("snapshot-target");
+        fs::write(&target, b"do-not-touch").unwrap();
+        symlink(&target, &path).unwrap();
+        let (genesis, _, validators, _) = setup();
+
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &validators),
+            Err(StorageError::UnsafePath)
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"do-not-touch");
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+        let _ = fs::remove_file(target);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_rejects_fifo_snapshot_without_blocking() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+        let path = temp_path("fifo-snapshot");
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        let (genesis, _, validators, _) = setup();
+
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &validators),
+            Err(StorageError::UnsafePath)
+        ));
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = temp_path("private-mode");
+        let (genesis, _, validators, _) = setup();
+        let _store = PersistentChain::open(&path, genesis, &validators).unwrap();
+        let snapshot_mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let lock_mode = fs::metadata(path.with_extension("flychain.lock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(snapshot_mode, 0o600);
+        assert_eq!(lock_mode, 0o600);
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+    }
+
+    #[test]
+    fn poisoned_store_refuses_follow_up_appends() {
+        let path = temp_path("poisoned");
+        let (genesis, keys, validators, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis, &validators).unwrap();
+        store.poisoned = true;
+        let block = certified(store.chain(), &keys, &sender_key, 0);
+
+        assert!(matches!(
+            store.append_certified_block(block, &validators),
+            Err(StorageError::PersistenceUncertain)
+        ));
+
+        drop(store);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
     }
 
     #[test]
