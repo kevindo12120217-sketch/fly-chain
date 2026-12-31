@@ -61,8 +61,8 @@ pub fn mutual_tls_server_config(
         Arc::new(roots),
         Arc::new(rustls::crypto::ring::default_provider()),
     )
-        .build()
-        .map_err(|error| format!("invalid client verifier: {error}"))?;
+    .build()
+    .map_err(|error| format!("invalid client verifier: {error}"))?;
     ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|error| format!("invalid TLS protocol configuration: {error}"))?
