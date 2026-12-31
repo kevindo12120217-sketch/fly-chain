@@ -94,7 +94,7 @@ pub fn run_tls_p2p_listener_until(
         ));
     }
 
-    let mut peer_threads = Vec::new();
+    let mut peer_threads: Vec<thread::JoinHandle<()>> = Vec::new();
     let mut terminal_error = None;
     loop {
         if stop.load(Ordering::Acquire) {
