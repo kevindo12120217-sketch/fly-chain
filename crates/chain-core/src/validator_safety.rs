@@ -70,7 +70,12 @@ fn unique_temporary_path(path: &Path) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    name.push(format!(".{}.{}.{}.safetmp", std::process::id(), timestamp, sequence));
+    name.push(format!(
+        ".{{}}.{{}}.{{}}.safetmp",
+        std::process::id(),
+        timestamp,
+        sequence
+    ));
     path.with_file_name(name)
 }
 
