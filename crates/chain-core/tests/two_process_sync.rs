@@ -215,7 +215,7 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
         &ca_key,
         ExtendedKeyUsagePurpose::ServerAuth,
     );
-    let (a_client_pin, a_client_cert, a_client_key) = write_identity(
+    let (a_client_pin, _a_client_cert, _a_client_key) = write_identity(
         &directory,
         "a-client",
         &ca,
