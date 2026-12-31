@@ -83,6 +83,72 @@ impl RecoveryRegistry {
         !value.trim().is_empty() && value.len() <= MAX_ID_LEN
     }
 
+    /// Validate persisted state against its append-only event history before
+    /// accepting it after restart. This detects malformed/internally inconsistent
+    /// snapshots, but does not provide external anti-rollback protection.
+    fn validate_snapshot(&self) -> bool {
+        let mut statuses = BTreeMap::<String, IncidentStatus>::new();
+        for (index, event) in self.events.iter().enumerate() {
+            if u64::try_from(index).ok() != Some(event.sequence) {
+                return false;
+            }
+            let Some(incident) = self.incidents.get(&event.incident_id) else {
+                return false;
+            };
+            let current = statuses.get(&event.incident_id).copied();
+            let next = match &event.kind {
+                RecoveryEventKind::IncidentOpened { asset_id, .. } => {
+                    if current.is_some() || asset_id != &incident.asset_id {
+                        return false;
+                    }
+                    IncidentStatus::Detected
+                }
+                RecoveryEventKind::ContainmentRecorded { .. } => {
+                    if current != Some(IncidentStatus::Detected) {
+                        return false;
+                    }
+                    IncidentStatus::ContainmentRecorded
+                }
+                RecoveryEventKind::VerificationRecorded { .. } => {
+                    if current != Some(IncidentStatus::ContainmentRecorded) {
+                        return false;
+                    }
+                    IncidentStatus::Verified
+                }
+                RecoveryEventKind::RecoveryApprovalRecorded { .. } => {
+                    if current != Some(IncidentStatus::Verified) {
+                        return false;
+                    }
+                    IncidentStatus::RecoveryApproved
+                }
+                RecoveryEventKind::IncidentClosed { .. } => {
+                    if !matches!(
+                        current,
+                        Some(IncidentStatus::Verified | IncidentStatus::RecoveryApproved)
+                    ) {
+                        return false;
+                    }
+                    IncidentStatus::Closed
+                }
+                RecoveryEventKind::IncidentRejected { .. } => {
+                    if matches!(current, None | Some(IncidentStatus::Closed | IncidentStatus::Rejected)) {
+                        return false;
+                    }
+                    IncidentStatus::Rejected
+                }
+            };
+            statuses.insert(event.incident_id.clone(), next);
+        }
+
+        self.incidents.iter().all(|(id, incident)| {
+            Self::valid_id(id)
+                && Self::valid_id(&incident.id)
+                && Self::valid_id(&incident.asset_id)
+                && id == &incident.id
+                && statuses.get(id).copied() == Some(incident.status)
+        }) && self.used_claim_nonces.iter().all(|(id, _)| self.incidents.contains_key(id))
+    }
+
     fn append(&mut self, incident_id: &str, kind: RecoveryEventKind) -> Result<(), RecoveryError> {
         let sequence =
             u64::try_from(self.events.len()).map_err(|_| RecoveryError::InvalidTransition)?;
@@ -984,6 +1050,7 @@ pub enum RecoveryStorageError {
     UnsafePath,
     Encoding(String),
     Recovery(RecoveryError),
+    InvalidState,
     PersistenceUncertain,
 }
 
@@ -1063,6 +1130,9 @@ impl PersistentRecoveryRegistry {
             .map_err(|e| RecoveryStorageError::Encoding(e.to_string()))?;
         if snapshot.version != 1 {
             return Err(RecoveryStorageError::UnsupportedVersion(snapshot.version));
+        }
+        if !snapshot.registry.validate_snapshot() {
+            return Err(RecoveryStorageError::InvalidState);
         }
         Ok(Self {
             path,
@@ -1281,6 +1351,37 @@ mod persistent_tests {
         let _ = fs::remove_file(&link);
         let _ = fs::remove_file(&target);
         let _ = fs::remove_file(link.with_extension("recovery-lock"));
+    }
+
+    #[test]
+    fn persistent_registry_rejects_inconsistent_snapshot_event_sequence() {
+        #[derive(serde::Serialize)]
+        struct Snapshot<'a> {
+            version: u32,
+            registry: &'a RecoveryRegistry,
+        }
+
+        let path = temp_path();
+        let mut registry = RecoveryRegistry::default();
+        registry
+            .open_incident("snapshot-1".into(), "FLY".into(), 3, [4; 32])
+            .unwrap();
+        registry.events[0].sequence = 9;
+        let payload = postcard::to_allocvec(&Snapshot {
+            version: 1,
+            registry: &registry,
+        })
+        .unwrap();
+        let mut bytes = RECOVERY_STORE_MAGIC.to_vec();
+        bytes.extend_from_slice(&payload);
+        fs::write(&path, bytes).unwrap();
+
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&path),
+            Err(RecoveryStorageError::InvalidState)
+        ));
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
     }
 
     #[test]
