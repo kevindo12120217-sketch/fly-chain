@@ -153,3 +153,18 @@ After the exact-head CI pass above, source inspection of `crates/chain-core/src/
 Created design document: `docs/FLY-002_TRUSTED_MONOTONIC_WITNESS_PROTOCOL_V1_VI.md` (commit `b68d1ae961c7dad5b2049ec4a6a9161562931896`). It specifies the trust boundary, chain/validator/validator-set namespace, authenticated atomic compare-and-advance, reserve-before-sign, signed receipts, idempotent retry, fail-closed behavior, crash recovery, witness HA/anti-rollback requirements, and adversarial acceptance tests.
 
 This is **DESIGN ONLY**. No witness provider, trust root, deployment topology, SLA, HSM/remote signer, or staging endpoint is provisioned or selected in the repository. No production adapter or signer integration was added. The design itself has not received independent protocol review or implementation testing. FLY-002 remains OPEN / production blocker; validator signing remains disabled for production use.
+
+
+## Validator journal durability hardening checkpoint — 2026-12-31
+
+Source commit: `669daa2cc6d4c085ca29b1bfa689f5bc7d6e2b1b`.
+
+Changes in `crates/chain-core/src/validator_safety.rs`:
+- Replaced stored-vote signature verification with Ed25519 `verify_strict` during journal load; the corresponding signature test now uses strict verification.
+- Directory metadata is now synced after the atomic rename, and errors are propagated instead of silently ignored. Relative journal paths sync the current directory.
+- If any journal persistence attempt fails, the in-memory store is poisoned and refuses subsequent signing with `PersistenceUncertain`; operator must stop and reopen/reconcile from disk rather than continue from potentially stale in-memory state.
+- Added a unit test for the poisoned-store signing refusal.
+
+Scope limitation: this improves local journal verification and crash-durability handling only. It does not prevent full-disk snapshot rollback, disk cloning, malicious filesystem rollback, or concurrent clones on separate hosts. The rollback reproduction test remains intentionally present. FLY-002 remains OPEN / production blocker until a real independent monotonic witness is provisioned, integrated into the signing path, and adversarially tested.
+
+Exact-head CI for this source commit: run `52993708747` was pending at the time of this documentation update; no test or lint result is claimed here.
