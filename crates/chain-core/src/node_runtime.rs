@@ -108,9 +108,8 @@ pub fn run_tls_p2p_listener_until(
             if peer_threads[index].is_finished() {
                 let handle = peer_threads.swap_remove(index);
                 if handle.join().is_err() && terminal_error.is_none() {
-                    terminal_error = Some(NodeRuntimeError::Io(
-                        "peer handler thread panicked".into(),
-                    ));
+                    terminal_error =
+                        Some(NodeRuntimeError::Io("peer handler thread panicked".into()));
                 }
             } else {
                 index += 1;
@@ -167,9 +166,7 @@ pub fn run_tls_p2p_listener_until(
     // Each handler has bounded socket I/O timeouts, so this drain is bounded.
     for handle in peer_threads {
         if handle.join().is_err() && terminal_error.is_none() {
-            terminal_error = Some(NodeRuntimeError::Io(
-                "peer handler thread panicked".into(),
-            ));
+            terminal_error = Some(NodeRuntimeError::Io("peer handler thread panicked".into()));
         }
     }
     match terminal_error {
@@ -512,7 +509,6 @@ fn connect_with_timeout(address: &str, timeout: Duration) -> Result<TcpStream, N
             .unwrap_or_else(|| "peer connection failed".into()),
     ))
 }
-
 #[cfg(test)]
 mod background_sync_tests {
     use super::*;
@@ -575,9 +571,7 @@ mod background_sync_tests {
 mod tls_node_integration_tests {
     use super::*;
     use ed25519_dalek::SigningKey;
-    use rcgen::{
-        BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair,
-    };
+    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair};
     use sha2::{Digest, Sha256};
     use std::{net::TcpListener, sync::atomic::AtomicBool, time::Instant};
 
@@ -585,15 +579,12 @@ mod tls_node_integration_tests {
         let ca_key = KeyPair::generate().expect("generate test CA key");
         let mut ca_params = CertificateParams::default();
         ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let ca_cert = ca_params
-            .self_signed(&ca_key)
-            .expect("self-sign test CA");
+        let ca_cert = ca_params.self_signed(&ca_key).expect("self-sign test CA");
 
         let server_key = KeyPair::generate().expect("generate server key");
         let mut server_params =
             CertificateParams::new(vec!["localhost".to_owned()]).expect("server cert params");
-        server_params.extended_key_usages =
-            vec![ExtendedKeyUsagePurpose::ServerAuth];
+        server_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
         let server_cert = server_params
             .signed_by(&server_key, &ca_cert, &ca_key)
             .expect("sign server certificate");
@@ -601,8 +592,7 @@ mod tls_node_integration_tests {
         let client_key = KeyPair::generate().expect("generate client key");
         let mut client_params =
             CertificateParams::new(vec!["node-client".to_owned()]).expect("client cert params");
-        client_params.extended_key_usages =
-            vec![ExtendedKeyUsagePurpose::ClientAuth];
+        client_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
         let client_cert = client_params
             .signed_by(&client_key, &ca_cert, &ca_key)
             .expect("sign client certificate");
@@ -613,17 +603,17 @@ mod tls_node_integration_tests {
         let server_config = crate::mutual_tls_server_config(
             vec![root.clone()],
             vec![server_cert.der().clone()],
-            rustls::pki_types::PrivateKeyDer::Pkcs8(
-                rustls::pki_types::PrivatePkcs8KeyDer::from(server_key.serialize_der()),
-            ),
+            rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
+                server_key.serialize_der(),
+            )),
         )
         .expect("server mTLS config");
         let client_config = crate::mutual_tls_client_config(
             vec![root],
             vec![client_cert.der().clone()],
-            rustls::pki_types::PrivateKeyDer::Pkcs8(
-                rustls::pki_types::PrivatePkcs8KeyDer::from(client_key.serialize_der()),
-            ),
+            rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
+                client_key.serialize_der(),
+            )),
         )
         .expect("client mTLS config");
         (
@@ -642,7 +632,9 @@ mod tls_node_integration_tests {
             .collect();
         let validators = ValidatorSet::new(
             "fly-integration",
-            validator_keys.iter().map(|key| key.verifying_key().to_bytes()),
+            validator_keys
+                .iter()
+                .map(|key| key.verifying_key().to_bytes()),
         )
         .expect("validator set");
         let store = open_shared_store(
@@ -705,7 +697,13 @@ mod tls_node_integration_tests {
         while !server.is_finished() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(25));
         }
-        assert!(server.is_finished(), "listener did not stop within deadline");
-        server.join().expect("listener thread").expect("clean listener shutdown");
+        assert!(
+            server.is_finished(),
+            "listener did not stop within deadline"
+        );
+        server
+            .join()
+            .expect("listener thread")
+            .expect("clean listener shutdown");
     }
 }
