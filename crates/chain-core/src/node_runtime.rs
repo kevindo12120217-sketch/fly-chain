@@ -119,7 +119,7 @@ pub fn run_tls_p2p_listener_until(
         match listener.accept() {
             Ok((socket, _peer_address)) => {
                 if ACTIVE_PEERS
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+                    .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                         (active < MAX_CONCURRENT_PEERS).then_some(active + 1)
                     })
                     .is_err()
