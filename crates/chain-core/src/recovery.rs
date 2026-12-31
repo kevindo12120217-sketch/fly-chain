@@ -1087,7 +1087,7 @@ impl PersistentRecoveryRegistry {
             // with open(2), rather than checking the path before opening it.
             lock_options
                 .mode(0o600)
-                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
         }
         let lock_file = lock_options.open(&lock_path).map_err(|error| {
             #[cfg(unix)]
@@ -1096,6 +1096,9 @@ impl PersistentRecoveryRegistry {
             }
             RecoveryStorageError::Io(error)
         })?;
+        if !lock_file.metadata()?.is_file() {
+            return Err(RecoveryStorageError::UnsafePath);
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1411,6 +1414,23 @@ mod persistent_tests {
         ));
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("recovery-lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_registry_rejects_fifo_lock_path() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+        let store_path = temp_path();
+        let lock_path = store_path.with_extension("recovery-lock");
+        let c_path = CString::new(lock_path.as_os_str().as_bytes()).unwrap();
+        let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&store_path),
+            Err(RecoveryStorageError::UnsafePath)
+        ));
+        let _ = fs::remove_file(&lock_path);
     }
 
     #[cfg(unix)]
