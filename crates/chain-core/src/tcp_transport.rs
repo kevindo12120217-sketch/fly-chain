@@ -159,8 +159,7 @@ mod tests {
                 ));
             }
             let count = output.len().min(self.header.len() - self.position);
-            output[..count]
-                .copy_from_slice(&self.header[self.position..self.position + count]);
+            output[..count].copy_from_slice(&self.header[self.position..self.position + count]);
             self.position += count;
             Ok(count)
         }
@@ -172,7 +171,10 @@ mod tests {
         header[..4].copy_from_slice(MAGIC);
         header[4..6].copy_from_slice(&P2P_PROTOCOL_VERSION.to_le_bytes());
         header[6..10].copy_from_slice(&((MAX_FRAME_BYTES as u32) + 1).to_le_bytes());
-        let mut reader = HeaderOnlyReader { header, position: 0 };
+        let mut reader = HeaderOnlyReader {
+            header,
+            position: 0,
+        };
 
         assert_eq!(
             read_message_io(&mut reader),
