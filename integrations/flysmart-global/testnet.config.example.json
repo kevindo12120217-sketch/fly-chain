@@ -1,0 +1,40 @@
+{
+  "environment": "testnet",
+  "network": {
+    "chain_id": "fly-devnet-1",
+    "rpc_url": null,
+    "explorer_url": null
+  },
+  "features": {
+    "fly_testnet_demo": false,
+    "read_only_network_status": false,
+    "sandbox_invoices": false,
+    "real_payment_checkout": false,
+    "fly_native_payment": false,
+    "flyusd_minting": false,
+    "flyusd_redemption": false,
+    "mainnet": false,
+    "customer_funds": false
+  },
+  "assets": {
+    "FLY_NATIVE": {
+      "enabled": false,
+      "monetary_value": false
+    },
+    "FLYUSD": {
+      "enabled": false,
+      "monetary_value": false,
+      "reserve_verified": false,
+      "redeemable": false
+    }
+  },
+  "privacy": {
+    "store_customer_pii_on_chain": false,
+    "send_wallet_private_keys_to_backend": false
+  },
+  "notes": [
+    "Example configuration only; no live endpoint is configured.",
+    "All feature flags remain disabled until their acceptance gates pass.",
+    "Testnet assets have no monetary value and cannot be redeemed."
+  ]
+}
