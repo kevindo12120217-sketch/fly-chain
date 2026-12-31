@@ -200,3 +200,10 @@ A call-site review of `lib.rs`, `bin/fly-node.rs`, `node_runtime.rs`, `applicati
 ### Additional path-hardening checkpoint
 
 Commit `06384cbf3d8a6c444cfe95ce44c79ad2b10177c3` adds an explicit `UnsafePath` storage error, rejects a detected symlink or non-regular recovery snapshot path, and enforces Unix 0600 permissions on the lock and existing snapshot file. This is defense-in-depth only: path checks are not an `O_NOFOLLOW` open and do not eliminate every filesystem time-of-check/time-of-use race; lock-file path substitution and privileged filesystem tampering remain in the threat model. Exact-head PR workflow lookup for this commit returned no run. These changes remain NOT CI-VERIFIED. Do not treat this as proof of secure production storage or anti-rollback.
+
+
+### Follow-up audit: lock acquisition semantics and symlink regression test
+
+Manual review of the new lock-exclusion test found a correctness issue: the implementation used blocking `lock_exclusive()` while the test expected a second open to return an error immediately. A second opener could therefore block instead of satisfying the test. Commit `fed42ad89cee2c59d50e44a56114e3cfd90805f6` switches to `try_lock_exclusive()` so lock contention fails closed and promptly. Commit `0839639b970d324c6ae7bf9d8defced7f50481d3` adds a Unix regression test proving that a detected symlink store path is rejected as `UnsafePath`.
+
+The earlier workflow run `52994114474` was started against the pre-fix head `51467da07d39c6632ebdfadd7605dbd80a895ccb`; its test step was still in progress at last observation. It cannot verify these later commits. No exact-head workflow run has yet been returned for `0839639b970d324c6ae7bf9d8defced7f50481d3`. The lock change and new test are therefore NOT CI-VERIFIED. The prior run must be allowed to finish or time out, and a new run must test the latest PR head. FLY-003 remains OPEN / NOT SIGNED OFF.
