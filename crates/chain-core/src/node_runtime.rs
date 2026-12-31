@@ -569,3 +569,143 @@ mod background_sync_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod tls_node_integration_tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+    use rcgen::{
+        BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, KeyPair,
+    };
+    use sha2::{Digest, Sha256};
+    use std::{net::TcpListener, sync::atomic::AtomicBool, time::Instant};
+
+    fn test_tls_configs() -> (Arc<ServerConfig>, Arc<ClientConfig>, [u8; 32], [u8; 32]) {
+        let ca_key = KeyPair::generate().expect("generate test CA key");
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_cert = ca_params
+            .self_signed(&ca_key)
+            .expect("self-sign test CA");
+
+        let server_key = KeyPair::generate().expect("generate server key");
+        let mut server_params =
+            CertificateParams::new(vec!["localhost".to_owned()]).expect("server cert params");
+        server_params.extended_key_usages =
+            vec![ExtendedKeyUsagePurpose::ServerAuth];
+        let server_cert = server_params
+            .signed_by(&server_key, &ca_cert, &ca_key)
+            .expect("sign server certificate");
+
+        let client_key = KeyPair::generate().expect("generate client key");
+        let mut client_params =
+            CertificateParams::new(vec!["node-client".to_owned()]).expect("client cert params");
+        client_params.extended_key_usages =
+            vec![ExtendedKeyUsagePurpose::ClientAuth];
+        let client_cert = client_params
+            .signed_by(&client_key, &ca_cert, &ca_key)
+            .expect("sign client certificate");
+
+        let root = ca_cert.der().clone();
+        let server_pin: [u8; 32] = Sha256::digest(server_cert.der().as_ref()).into();
+        let client_pin: [u8; 32] = Sha256::digest(client_cert.der().as_ref()).into();
+        let server_config = crate::mutual_tls_server_config(
+            vec![root.clone()],
+            vec![server_cert.der().clone()],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(
+                rustls::pki_types::PrivatePkcs8KeyDer::from(server_key.serialize_der()),
+            ),
+        )
+        .expect("server mTLS config");
+        let client_config = crate::mutual_tls_client_config(
+            vec![root],
+            vec![client_cert.der().clone()],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(
+                rustls::pki_types::PrivatePkcs8KeyDer::from(client_key.serialize_der()),
+            ),
+        )
+        .expect("client mTLS config");
+        (
+            Arc::new(server_config),
+            Arc::new(client_config),
+            server_pin,
+            client_pin,
+        )
+    }
+
+    #[test]
+    fn two_nodes_complete_pinned_mutual_tls_hello_and_ping() {
+        let (server_tls, client_tls, server_pin, client_pin) = test_tls_configs();
+        let validator_keys: Vec<SigningKey> = (1u8..=4)
+            .map(|n| SigningKey::from_bytes(&[n; 32]))
+            .collect();
+        let validators = ValidatorSet::new(
+            "fly-integration",
+            validator_keys.iter().map(|key| key.verifying_key().to_bytes()),
+        )
+        .expect("validator set");
+        let store = open_shared_store(
+            std::env::temp_dir().join(format!(
+                "fly-node-tls-integration-{}.store",
+                std::process::id()
+            )),
+            LedgerState::new("fly-integration"),
+            &validators,
+        )
+        .expect("open test store");
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind listener");
+        let address = listener.local_addr().expect("listener address");
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = Arc::clone(&stop);
+        let server_store = Arc::clone(&store);
+        let server = thread::spawn(move || {
+            run_tls_p2p_listener_until(
+                listener,
+                server_tls,
+                "fly-integration".into(),
+                "node-server".into(),
+                vec![client_pin],
+                server_store,
+                server_stop,
+            )
+        });
+
+        let socket = TcpStream::connect_timeout(&address, Duration::from_secs(2))
+            .expect("connect to test node");
+        let mut client = crate::tls_transport::connect_tls_for_validator(
+            socket,
+            client_tls,
+            crate::server_name("localhost").expect("valid server name"),
+            server_pin,
+        )
+        .expect("pinned mutual TLS handshake");
+        let hello = PeerMessage::Hello {
+            protocol_version: crate::p2p::P2P_PROTOCOL_VERSION,
+            chain_id: "fly-integration".into(),
+            best_height: 0,
+            tip_hash: [0; 32],
+        };
+        let remote = exchange_tls_hello(&mut client, &hello, "fly-integration")
+            .expect("chain-bound peer hello");
+        assert!(matches!(
+            remote,
+            PeerMessage::Hello { ref chain_id, .. } if chain_id == "fly-integration"
+        ));
+
+        crate::tcp_transport::write_message_io(&mut client, &PeerMessage::Ping { nonce: 77 })
+            .expect("write ping");
+        let response = crate::tcp_transport::read_message_io(&mut client).expect("read pong");
+        assert!(matches!(response, PeerMessage::Pong { nonce: 77 }));
+
+        drop(client);
+        stop.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !server.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
+        }
+        assert!(server.is_finished(), "listener did not stop within deadline");
+        server.join().expect("listener thread").expect("clean listener shutdown");
+    }
+}
