@@ -379,11 +379,14 @@ mod tests {
             Some(path) => {
                 let (genesis, _, set, _) = setup();
                 let result = PersistentChain::open(path, genesis, &set);
-                assert!(matches!(
-                    result,
-                    Err(StorageError::Io(ref error))
-                        if error.kind() == std::io::ErrorKind::WouldBlock
-                ), "a separate process must not acquire an already-held store lock");
+                assert!(
+                    matches!(
+                        result,
+                        Err(StorageError::Io(ref error))
+                            if error.kind() == std::io::ErrorKind::WouldBlock
+                    ),
+                    "a separate process must not acquire an already-held store lock"
+                );
                 return;
             }
             None => temp_path("exclusive-lock-process"),
@@ -398,7 +401,10 @@ mod tests {
             .env("FLY_CHAIN_LOCK_PROBE_PATH", &path)
             .status()
             .expect("spawn independent lock probe process");
-        assert!(child.success(), "second process must be denied the store lock");
+        assert!(
+            child.success(),
+            "second process must be denied the store lock"
+        );
 
         drop(first);
         let reopened = PersistentChain::open(&path, genesis, &set);
