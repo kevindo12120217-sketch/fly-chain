@@ -544,7 +544,9 @@ mod tests {
 
         let first = certified(store.chain(), &keys, &sender_key, 0);
         let mut next_chain = store.chain().clone();
-        next_chain.append_certified_block(first.clone(), &set).unwrap();
+        next_chain
+            .append_certified_block(first.clone(), &set)
+            .unwrap();
         let mut second = certified(&next_chain, &keys, &sender_key, 1);
         second.certificates.truncate(2);
 
