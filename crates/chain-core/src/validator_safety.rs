@@ -527,4 +527,38 @@ mod tests {
         let _ = fs::remove_file(path);
         let _ = fs::remove_file(lock_path);
     }
+    #[test]
+    fn local_journal_accepts_rollback_to_an_older_valid_snapshot() {
+        // This is an executable demonstration of FLY-002, not a security guarantee.
+        // A full-disk snapshot restore can replace the journal with an older,
+        // correctly signed state. Local signature validation cannot detect that.
+        let path = path();
+        let lock_path = path.with_extension("safelock");
+        let key = SigningKey::from_bytes(&[54; 32]);
+        let older_snapshot = {
+            let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+            store
+                .sign_vote(20, 0, VoteStep::Prevote, [1; 32], &key)
+                .unwrap();
+            fs::read(&path).unwrap()
+        };
+
+        {
+            let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+            store
+                .sign_vote(20, 0, VoteStep::Precommit, [2; 32], &key)
+                .unwrap();
+            assert_eq!(store.recorded_votes().len(), 2);
+        }
+
+        // Simulate restoring a valid older disk snapshot.
+        fs::write(&path, older_snapshot).unwrap();
+        let reopened = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        assert_eq!(reopened.recorded_votes().len(), 1);
+
+        drop(reopened);
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(lock_path);
+    }
+
 }
