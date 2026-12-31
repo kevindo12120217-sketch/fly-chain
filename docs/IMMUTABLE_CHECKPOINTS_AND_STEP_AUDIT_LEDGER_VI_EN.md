@@ -1,0 +1,100 @@
+# FLY CHAIN — Immutable checkpoints and step-by-step audit ledger
+# Nhật ký checkpoint bất biến và kiểm toán theo từng bước
+
+**Repository:** `kevindo12120217-sketch/fly-chain`  
+**Working branch:** `security/production-readiness-roadmap`  
+**Baseline commit before this ledger:** `9527be46eaaf03df61cb48afdd39dfc4e5da2a8c`  
+**Date:** 2026-12-31  
+**Purpose:** Preserve known-good source states, record evidence, and prevent progression to a new engineering step until the current step has been audited.
+
+## 1. Non-negotiable workflow
+
+For every engineering step:
+
+1. Record the starting commit SHA and relevant file paths.
+2. Create an immutable checkpoint commit before changing implementation.
+3. Make one logically bounded change only.
+4. Add or update regression tests for the change.
+5. Run formatting, unit/integration tests, lint, dependency audit, and applicable security checks against the exact resulting commit.
+6. Inspect every CI job and retain its run/job identifiers and result. A missing workflow run is **NOT RUN**, never PASS.
+7. Review the diff and threat impact; record findings, severity, remediation, and residual risk.
+8. Create a completion checkpoint only after evidence passes.
+9. If any required check fails or cannot be run, mark the step **BLOCKED / NOT VERIFIED** and do not start the next implementation step.
+10. Keep PR #3 Draft until all release criteria are satisfied. Do not enable Mainnet or real-value features.
+
+## 2. Restore procedure
+
+- Restore the exact pre-change source: `git checkout --detach <checkpoint_sha>`.
+- Restore the working branch to a checkpoint only after reviewing the branch history and obtaining explicit confirmation for any destructive ref movement.
+- Preferred recovery is a new recovery branch from the checkpoint: `git switch -c recovery/<step-name> <checkpoint_sha>`.
+- Never force-push or rewrite history as a routine rollback.
+- A Git commit is the immutable source snapshot; a Markdown note is only its index. Preserve both the SHA and the CI evidence references.
+- Do not treat a source checkpoint as a backup of secrets, deployed databases, validator keys, or external infrastructure. Those require separately encrypted and tested operational backups.
+
+## 3. Existing source checkpoints
+
+| Checkpoint | Commit | Preserved content | Evidence state |
+|---|---|---|---|
+| C-001 | `fa7cef39af8f33f3b118d5c633753bbef4a44b7b` | Earlier B1/P2P remediation baseline | Historical CI run 52953170664 was pending at the time of the prior note; current result must be re-fetched |
+| C-002 | `9445567d5b4aa078308857337900e5fc162a485b` | Testnet readiness specification | Source snapshot preserved; CI not established |
+| C-003 | `1413eebb28932b3025f27484b00c290f89b08725` | Flysmart Global wallet integration blueprint | Source snapshot preserved; CI not established |
+| C-004 | `77a9db4da9cff85fb91aca649b2ae10625bfa8f2` | Dual-network customer launch plan | Source snapshot preserved; CI not established |
+| C-005 | `9527be46eaaf03df61cb48afdd39dfc4e5da2a8c` | Multilingual wallet, custody options, KYC and 12-phase roadmap | Source snapshot preserved; push workflow query returned no runs |
+
+These commits are historical checkpoints, not claims that their contents passed tests.
+
+## 4. Current audit gate — B1 / node security
+
+**Current gate:** AUDIT IN PROGRESS — NOT SIGNED OFF.
+
+The existing remediation status is recorded in:
+`docs/SECURITY_REMEDIATION_STATUS_2026-12-31.md`.
+
+Open or partially mitigated findings at the baseline include:
+
+- FLY-001: verify all internal block-append callers and complete consensus integration.
+- FLY-002: local anti-double-sign journal remains vulnerable to disk snapshot/clone rollback; production blocker until a reviewed rollback-resistant signer/witness is integrated.
+- FLY-003: complete authenticated authorization boundary for recovery/state mutations.
+- FLY-004: ensure snapshot commitments come only from authenticated consensus sources and prevent rollback.
+- FLY-005: adversarial runtime testing for stalled TLS handshakes and resource exhaustion.
+- FLY-006: prove validator certificate pin lifecycle, revocation, rotation and validator-set binding.
+- FLY-007: continue dependency/action/toolchain supply-chain review.
+- FLY-008: complete BFT proposal/vote/locking/view-change/validator-set integration; separate from the narrowly scoped B1 serving-node acceptance.
+- FLY-009: native Android/iOS key custody and recovery remain unimplemented.
+- FLY-010: authenticated independent reserve evidence is absent; FLYUSD issuance remains disabled.
+
+### Required exact-commit evidence
+
+| Check | Required command / evidence | Status at ledger creation |
+|---|---|---|
+| Formatting | `cargo fmt --all -- --check` | NOT VERIFIED |
+| Workspace tests | `cargo test --workspace --all-targets` | NOT VERIFIED |
+| Clippy | `cargo clippy --workspace --all-targets -- -D warnings` | NOT VERIFIED |
+| Dependency audit | `cargo audit` | NOT VERIFIED |
+| Fuzzing | P2P frame, certificate/block decode, snapshot import, keystore and recovery inputs | NOT VERIFIED |
+| Adversarial transport | TLS stalls, invalid/revoked/rotated pins, oversized frames, peer churn and exhaustion | NOT VERIFIED |
+| Authorization/snapshot review | External state mutation authorization and authenticated snapshot commitments | NOT VERIFIED |
+| Independent review | External security review with findings and retest evidence | NOT VERIFIED |
+
+No result may be changed to PASS without a linked exact-commit log or report.
+
+## 5. Step register
+
+| Step | Scope | Status | Exit condition |
+|---|---|---|---|
+| S-00 | Establish baseline and immutable restore ledger | RECORDED; this document | Commit SHA and restore procedure available |
+| S-01 | Re-audit B1 source and reconcile every finding with current code | IN PROGRESS | Source trace, exact-commit CI, test/fuzz/adversarial evidence, findings disposition |
+| S-02 | Remediate the highest-priority B1 blocker | NOT STARTED | S-01 audit identifies a bounded fix; regression tests and audit pass |
+| S-03+ | Continue one bounded remediation at a time | BLOCKED until prior step passes | Each step independently tested, audited and checkpointed |
+
+## 6. Scope and release safety
+
+- B1 sign-off is limited to its explicit serving-node milestone. It is not a claim of complete BFT consensus or Mainnet readiness.
+- Keep Mainnet disabled. Do not accept real-value deposits, provide production custody, or enable FLYUSD mint/redeem.
+- Testnet tokens must remain valueless and network-separated.
+- KYC identity data must remain off-chain and separate from wallet signing keys.
+- Do not claim an independent audit based on internal source inspection or passing CI alone.
+
+## 7. Change log
+
+- 2026-12-31: Initial checkpoint ledger created. Baseline commit C-005 recorded. B1 remains NOT SIGNED OFF; all evidence fields start as NOT VERIFIED.
