@@ -448,7 +448,12 @@ mod tests {
         let path = path();
         let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
         let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
-        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
         let key = SigningKey::from_bytes(&[55; 32]);
         assert!(matches!(
             ValidatorSafetyStore::open(&path, "fly-test", &key),
