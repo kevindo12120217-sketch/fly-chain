@@ -101,3 +101,13 @@ Added two focused regression tests in commit `6691862fc0a07866767ced2f7b249feae3
 A formatting-only correction followed in `de53d07ed06553cf5e8beafd0af2eda4acd1876f`. Exact-head CI run `52990704366`, job `164072296919`, tested `de53d07ed06553cf5e8beafd0af2eda4acd1876f` and completed SUCCESS: formatting PASS, workspace tests PASS (including both new regression tests), Clippy PASS, and `cargo audit --deny warnings` PASS.
 
 These tests verify corruption detection and fail-closed parsing for the local journal. They do **not** mitigate disk snapshot/clone rollback, do not establish a monotonic trusted counter, and do not wire the journal into a complete BFT signing path. FLY-002 remains OPEN / production blocker.
+
+## FLY-002 rollback reproduction — 2026-12-31
+
+Added regression/reproduction test in commit `a0300aa1847432e53678231b715ae62d8c3a9015`:
+`local_journal_accepts_rollback_to_an_older_valid_snapshot`.
+
+The test writes two valid signed votes, restores the earlier correctly signed journal bytes, and confirms that reopening accepts the older one-vote state. This is an intentional, passing vulnerability-reproduction test: it demonstrates that the local journal cannot distinguish a legitimate older snapshot from current state. It is not a mitigation and must not be counted as a security pass for FLY-002.
+
+**Disposition:** FLY-002 remains OPEN / production blocker. Do not connect this local journal to a production validator signer. A remediation must use a separately trusted monotonic anchor (for example, a properly provisioned remote witness or hardware-backed monotonic service) with authenticated validator/chain identity, atomic compare-and-advance semantics, fail-closed crash recovery, availability/DoS analysis, and adversarial tests. A mock witness or local file counter alone is not sufficient evidence.
+
