@@ -222,6 +222,7 @@ impl RecoveryRegistry {
     }
 
     /// Records an approval reference only. No threshold certificate is verified here.
+    #[allow(dead_code)] // Workflow hook is not wired to consensus authorization yet.
     pub(crate) fn record_recovery_approval(
         &mut self,
         incident_id: &str,
