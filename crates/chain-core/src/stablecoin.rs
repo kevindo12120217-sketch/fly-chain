@@ -20,6 +20,7 @@ pub struct ReserveAttestation {
 }
 
 impl ReserveAttestation {
+    #[allow(dead_code)] // No authenticated reserve-report adapter exists yet.
     /// Internal trust boundary for a future verified reserve-report adapter.
     /// This does not verify a bank, custodian, account balance, or legal claim.
     pub(crate) fn from_verified_report(sequence: u64, eligible_usd_cents: u128) -> Self {
@@ -55,6 +56,7 @@ pub struct FlyUsdState {
     balances: BTreeMap<String, u128>,
 }
 
+#[allow(dead_code)] // FLYUSD issuance remains disabled pending independent reserve integration.
 impl FlyUsdState {
     pub fn new(
         issuer: impl Into<String>,
