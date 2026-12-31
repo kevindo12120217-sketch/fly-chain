@@ -17,7 +17,7 @@ postcard = { version = "1", default-features = false, features = ["alloc"] }
 fs2 = "0.4"
 ctrlc = "3.4"
 serde-big-array = "0.5"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 
 [[bin]]
 name = "fly-node"
