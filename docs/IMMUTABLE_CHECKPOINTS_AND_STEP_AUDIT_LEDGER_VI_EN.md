@@ -146,3 +146,12 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - Safe boundary: do not wire this journal into production signing. Require an independently trusted monotonic witness or hardware-backed monotonic service, atomic authenticated compare-and-advance, fail-closed crash recovery, and adversarial acceptance tests.
 - This commit is an audit regression test demonstrating the known limitation, not a security fix. Record CI result only after an exact-head workflow completes.
 
+## FLY-002 CI formatting correction — 2026-12-31
+
+- Reproduction test commit: `a0300aa1847432e53678231b715ae62d8c3a9015`.
+- First CI failed at formatting only due to one extra blank line at end of the test module; later test/lint/audit steps were skipped.
+- Corrected source commit: `64b2274b2212647aec6777cbb666a476ee4807f9`.
+- Audit note commit: `1043b6cf6688a2c12b6adceb215533b7a6913a43`.
+- Do not mark this reproduction commit as fully CI-verified until a workflow on the corrected source head completes successfully.
+- Security status unchanged: FLY-002 OPEN / production blocker.
+
