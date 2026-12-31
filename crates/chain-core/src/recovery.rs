@@ -1239,6 +1239,26 @@ mod persistent_tests {
         let _ = fs::remove_file(path.with_extension("recovery-lock"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn persistent_registry_rejects_symlink_store_path() {
+        use std::os::unix::fs::symlink;
+
+        let target = temp_path();
+        let link = temp_path();
+        fs::write(&target, b"not-a-store").unwrap();
+        symlink(&target, &link).unwrap();
+
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&link),
+            Err(RecoveryStorageError::UnsafePath)
+        ));
+
+        let _ = fs::remove_file(&link);
+        let _ = fs::remove_file(&target);
+        let _ = fs::remove_file(link.with_extension("recovery-lock"));
+    }
+
     #[test]
     fn incident_and_claim_nonce_survive_restart() {
         let path = temp_path();
