@@ -118,3 +118,8 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - 2026-12-31: S-01A implementation committed as `98de9bbcfef675415196f416a98eee0c1aba4558`; verification remains pending.
 
 - 2026-12-31: C-007 records the S-01A implementation commit `98de9bbcfef675415196f416a98eee0c1aba4558`. The subsequent documentation-only commit `e85921c6094436fb6637ea586a5d20613a494007` records the pending audit gate. No CI run was returned for the implementation commit.
+
+
+- 2026-12-31: Retrieved PR #3 workflow run `52988002057` (job `164063257065`) for PR head `a980ed918635a54af3abedc80716c6ff92734a24` / merge commit `ba648e28f63a83ea9e771b1a96584c4bbcec8f0e`. Formatting PASS; `cargo test --workspace --all-targets` PASS (including fly-node 5/5 and full workspace suites); Clippy FAIL in pre-existing `crates/merchant-payments/src/lib.rs:64` because `PaymentInvoice::new` has 8 arguments; cargo-audit was skipped after the Clippy failure. This run does not establish S-01A completion because required checks were not all successful.
+
+- 2026-12-31: Remediated the Clippy blocker without changing the public constructor signature: added a narrowly scoped, documented `#[allow(clippy::too_many_arguments)]` to `PaymentInvoice::new` to preserve source compatibility. Commit: `0339d9c17f3020cd38e7cc9c4149a60cb8b1aad3`. Awaiting a fresh exact-commit PR CI run; no PASS is claimed yet.
