@@ -380,6 +380,76 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn journal_rejects_symlink_lock_path() {
+        use std::os::unix::fs::symlink;
+        let path = path();
+        let lock_path = path.with_extension("safelock");
+        let target = path.with_extension("lock-target");
+        fs::write(&target, b"target").unwrap();
+        symlink(&target, &lock_path).unwrap();
+        let key = SigningKey::from_bytes(&[52; 32]);
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "fly-test", &key),
+            Err(ValidatorSafetyError::Io(_))
+        ));
+        let _ = fs::remove_file(lock_path);
+        let _ = fs::remove_file(target);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn journal_rejects_fifo_lock_path_without_blocking() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let path = path();
+        let lock_path = path.with_extension("safelock");
+        let c_path = CString::new(lock_path.as_os_str().as_bytes()).unwrap();
+        let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        let key = SigningKey::from_bytes(&[53; 32]);
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "fly-test", &key),
+            Err(ValidatorSafetyError::InvalidFile)
+        ));
+        let _ = fs::remove_file(lock_path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn journal_rejects_symlink_snapshot_path() {
+        use std::os::unix::fs::symlink;
+        let path = path();
+        let target = path.with_extension("snapshot-target");
+        fs::write(&target, b"not-a-journal").unwrap();
+        symlink(&target, &path).unwrap();
+        let key = SigningKey::from_bytes(&[54; 32]);
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "fly-test", &key),
+            Err(ValidatorSafetyError::Io(_))
+        ));
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(path.with_extension("safelock"));
+        let _ = fs::remove_file(target);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn journal_rejects_fifo_snapshot_path_without_blocking() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+        let path = path();
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        let key = SigningKey::from_bytes(&[55; 32]);
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "fly-test", &key),
+            Err(ValidatorSafetyError::InvalidFile)
+        ));
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(path.with_extension("safelock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn journal_lock_and_snapshot_files_are_private() {
         use std::os::unix::fs::PermissionsExt;
         let path = path();
