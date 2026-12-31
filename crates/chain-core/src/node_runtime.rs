@@ -272,6 +272,7 @@ pub fn configure_peer_socket(
 /// Connects to a configured validator over pinned mutual TLS and applies one
 /// verified block batch. The peer's advertised height/tip are hints only;
 /// every received block is certificate-checked by the persistent store.
+#[allow(clippy::too_many_arguments)] // Preserve the explicit transport/security inputs in this prototype API.
 pub fn sync_once_from_tls_peer(
     socket: TcpStream,
     tls_config: Arc<ClientConfig>,
