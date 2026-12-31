@@ -497,7 +497,7 @@ mod tests {
             .prepare_proposal(std::slice::from_ref(&oversized), usize::MAX)
             .unwrap()
             .is_empty());
-        assert!(!app.process_proposal(&[oversized.clone()], usize::MAX));
+        assert!(!app.process_proposal(std::slice::from_ref(&oversized), usize::MAX));
         let mut app = app;
         let (_, results) = app.finalize_block(1, &[oversized], usize::MAX).unwrap();
         assert_eq!(results[0].code, 1);
