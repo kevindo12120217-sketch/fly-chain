@@ -329,7 +329,10 @@ impl PersistentChain {
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         #[cfg(unix)]
-        if File::open(parent).and_then(|directory| directory.sync_all()).is_err() {
+        if File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .is_err()
+        {
             // Rename may already have committed. Refuse further writes until
             // the operator reopens and reconciles the durable snapshot.
             self.poisoned = true;
@@ -481,7 +484,12 @@ mod tests {
         let path = temp_path("fifo-snapshot");
         let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
         let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
-        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
         let (genesis, _, validators, _) = setup();
 
         assert!(matches!(
