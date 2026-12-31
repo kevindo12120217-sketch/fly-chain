@@ -1042,7 +1042,12 @@ fn unique_recovery_temp_path(path: &std::path::Path) -> std::path::PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    name.push(format!(".{}.{}.{}.recovery-tmp", std::process::id(), timestamp, sequence));
+    name.push(format!(
+        ".{{}}.{{}}.{{}}.recovery-tmp",
+        std::process::id(),
+        timestamp,
+        sequence
+    ));
     path.with_file_name(name)
 }
 
