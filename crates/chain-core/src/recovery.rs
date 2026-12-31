@@ -131,7 +131,10 @@ impl RecoveryRegistry {
                     IncidentStatus::Closed
                 }
                 RecoveryEventKind::IncidentRejected { .. } => {
-                    if matches!(current, None | Some(IncidentStatus::Closed | IncidentStatus::Rejected)) {
+                    if matches!(
+                        current,
+                        None | Some(IncidentStatus::Closed | IncidentStatus::Rejected)
+                    ) {
                         return false;
                     }
                     IncidentStatus::Rejected
@@ -146,7 +149,10 @@ impl RecoveryRegistry {
                 && Self::valid_id(&incident.asset_id)
                 && id == &incident.id
                 && statuses.get(id).copied() == Some(incident.status)
-        }) && self.used_claim_nonces.iter().all(|(id, _)| self.incidents.contains_key(id))
+        }) && self
+            .used_claim_nonces
+            .iter()
+            .all(|(id, _)| self.incidents.contains_key(id))
     }
 
     fn append(&mut self, incident_id: &str, kind: RecoveryEventKind) -> Result<(), RecoveryError> {
