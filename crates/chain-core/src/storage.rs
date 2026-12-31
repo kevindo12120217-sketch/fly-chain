@@ -536,6 +536,36 @@ mod tests {
     }
 
     #[test]
+    fn invalid_later_block_rejects_entire_batch_without_changing_memory_or_disk() {
+        let path = temp_path("atomic-batch");
+        let (genesis, keys, set, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let first = certified(store.chain(), &keys, &sender_key, 0);
+        let mut next_chain = store.chain().clone();
+        next_chain.append_certified_block(first.clone(), &set).unwrap();
+        let mut second = certified(&next_chain, &keys, &sender_key, 1);
+        second.certificates.truncate(2);
+
+        assert!(matches!(
+            store.append_certified_blocks(vec![first, second], &set),
+            Err(StorageError::InvalidBlock(BlockError::InvalidConsensus(
+                crate::ConsensusError::InsufficientQuorum
+            )))
+        ));
+        assert_eq!(store.height(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        drop(store);
+        let reopened = PersistentChain::open(&path, genesis, &set).unwrap();
+        assert_eq!(reopened.height(), 0);
+        drop(reopened);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn a_different_genesis_is_rejected() {
         let path = temp_path("genesis");
         let (genesis, _, set, _) = setup();
