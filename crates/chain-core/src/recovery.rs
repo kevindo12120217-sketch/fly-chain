@@ -1009,7 +1009,7 @@ impl PersistentRecoveryRegistry {
             use std::os::unix::fs::PermissionsExt;
             lock_file.set_permissions(fs::Permissions::from_mode(0o600))?;
         }
-        lock_file.lock_exclusive()?;
+        lock_file.try_lock_exclusive()?;
 
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
