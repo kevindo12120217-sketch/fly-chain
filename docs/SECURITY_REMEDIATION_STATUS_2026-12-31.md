@@ -168,3 +168,14 @@ Changes in `crates/chain-core/src/validator_safety.rs`:
 Scope limitation: this improves local journal verification and crash-durability handling only. It does not prevent full-disk snapshot rollback, disk cloning, malicious filesystem rollback, or concurrent clones on separate hosts. The rollback reproduction test remains intentionally present. FLY-002 remains OPEN / production blocker until a real independent monotonic witness is provisioned, integrated into the signing path, and adversarially tested.
 
 Exact-head CI for this source commit: run `52993708747` was pending at the time of this documentation update; no test or lint result is claimed here.
+
+
+## FLY-003 recovery authorization boundary — source hardening checkpoint (2026-12-31)
+
+**Finding confirmed by source inspection:** `PersistentRecoveryRegistry` exposed public state-changing methods `open_incident`, `record_containment`, `record_verification`, `close_incident`, and `reject_incident`. These methods changed the durable incident workflow without verifying a council certificate. In particular, the unauthenticated `record_containment` path could advance an incident without the 4-of-7 `record_council_containment` authorization path. `record_verification` and terminal transitions were likewise not tied to an authenticated evidence/authority object. This is an API authorization-boundary defect, not evidence of a remote exploit in the serving-only runtime.
+
+**Source change:** commit `93f3ff6b1dd9d593a1009fde4d789670b91a30f7` changes those five persistent-wrapper methods from public to crate-private. The public wrapper retains the council-certificate methods `record_council_containment` and `approve_recovery_proposal`. This removes the unauthenticated methods from downstream crate consumers' public API; it does not prove that internal crate callers are authorized. Internal call sites still require review, and no production recovery executor exists.
+
+**Verification status:** exact-head GitHub Actions lookup for commit `93f3ff6b1dd9d593a1009fde4d789670b91a30f7` returned no run for either `push` or `pull_request` at the time of this update. Therefore compilation, workspace tests, Clippy, formatting and dependency audit are **NOT VERIFIED** for this change. Do not close FLY-003 or claim B1 sign-off. Next required checks: exact-head CI; audit all in-crate call sites; add external-crate API regression coverage proving bypass methods are inaccessible; add authenticated evidence/authority for incident opening and verification; and harden persistent-store locking, file permissions, snapshot integrity and rollback protection before any production use.
+
+**Disposition:** partially mitigated at the public API boundary; FLY-003 remains OPEN / NOT SIGNED OFF.
