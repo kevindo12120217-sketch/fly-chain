@@ -274,7 +274,7 @@ mod tests {
     };
 
     use crate::{
-        address_from_public_key, auth::signing_bytes, AccountState, Block, SignedBlock,
+        address_from_public_key, auth::signing_bytes, AccountState, SignedBlock,
         SignedTransaction, Transaction, ValidatorSet,
     };
 
