@@ -293,11 +293,8 @@ mod genesis_config_tests {
 
     #[test]
     fn parses_hex32_case_insensitively() {
-        let parsed = parse_hex32(
-            "0123456789abcdef".repeat(4).as_str(),
-            "test value",
-        )
-        .expect("valid hex");
+        let parsed =
+            parse_hex32("0123456789abcdef".repeat(4).as_str(), "test value").expect("valid hex");
         assert_eq!(parsed[0], 0x01);
         assert_eq!(parsed[1], 0x23);
         assert_eq!(parsed[31], 0xef);
