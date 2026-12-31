@@ -33,7 +33,7 @@ pub fn mutual_tls_client_config(
             .add(cert)
             .map_err(|error| format!("invalid trust anchor: {error}"))?;
     }
-    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|error| format!("invalid TLS protocol configuration: {error}"))?
         .with_root_certificates(roots)
@@ -59,11 +59,11 @@ pub fn mutual_tls_server_config(
     }
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .build()
     .map_err(|error| format!("invalid client verifier: {error}"))?;
-    ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|error| format!("invalid TLS protocol configuration: {error}"))?
         .with_client_cert_verifier(verifier)
