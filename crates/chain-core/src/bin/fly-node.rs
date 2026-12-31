@@ -247,3 +247,62 @@ fn main() {
         process::exit(2);
     }
 }
+
+
+#[cfg(test)]
+mod genesis_config_tests {
+    use super::*;
+
+    fn temp_genesis_path() -> std::path::PathBuf {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "fly-node-genesis-{}-{nonce}.json",
+            process::id()
+        ))
+    }
+
+    #[test]
+    fn loads_genesis_and_checks_chain_identity() {
+        let path = temp_genesis_path();
+        fs::write(
+            &path,
+            r#"{
+                "chain_id": "fly-testnet",
+                "accounts": {
+                    "fly1example": { "balance": 12345, "nonce": 2 }
+                },
+                "fee_pool": 7
+            }"#,
+        )
+        .expect("write genesis fixture");
+
+        let genesis = load_genesis(path.to_str().expect("UTF-8 temp path"), "fly-testnet")
+            .expect("valid genesis");
+        assert_eq!(genesis.chain_id, "fly-testnet");
+        assert_eq!(genesis.accounts["fly1example"].balance, 12345);
+        assert_eq!(genesis.accounts["fly1example"].nonce, 2);
+        assert_eq!(genesis.fee_pool, 7);
+        assert!(load_genesis(path.to_str().expect("UTF-8 temp path"), "wrong-chain").is_err());
+
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn rejects_genesis_with_empty_account_address() {
+        let path = temp_genesis_path();
+        fs::write(
+            &path,
+            r#"{
+                "chain_id": "fly-testnet",
+                "accounts": { " ": { "balance": 1, "nonce": 0 } },
+                "fee_pool": 0
+            }"#,
+        )
+        .expect("write invalid genesis fixture");
+        assert!(load_genesis(path.to_str().expect("UTF-8 temp path"), "fly-testnet").is_err());
+        let _ = fs::remove_file(path);
+    }
+}
