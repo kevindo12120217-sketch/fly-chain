@@ -254,35 +254,6 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
     let a_address = free_address();
     let b_address = free_address();
     let binary = env!("CARGO_BIN_EXE_fly-node");
-    let mut node_a = Command::new(binary)
-        .args([
-            "--chain-id",
-            CHAIN_ID,
-            "--node-id",
-            "process-node-a",
-            "--store",
-            a_store.to_str().unwrap(),
-            "--genesis",
-            genesis_path.to_str().unwrap(),
-            "--validators",
-            &validator_arg,
-            "--listen",
-            &a_address,
-            "--tls-cert",
-            &a_server_cert,
-            "--tls-key",
-            &a_server_key,
-            "--client-ca",
-            &ca_path,
-            "--peer-pins",
-            &hex(&b_client_pin),
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("start node A");
-    wait_until_listening(&mut node_a, &a_address);
-
     let mut node_b = Command::new(binary)
         .args([
             "--chain-id",
@@ -323,6 +294,38 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
         .spawn()
         .expect("start node B");
     wait_until_listening(&mut node_b, &b_address);
+
+    // Start the seed only after B is listening. B must recover from failed
+    // initial dials and reconnect once the trusted seed becomes available.
+
+    let mut node_a = Command::new(binary)
+        .args([
+            "--chain-id",
+            CHAIN_ID,
+            "--node-id",
+            "process-node-a",
+            "--store",
+            a_store.to_str().unwrap(),
+            "--genesis",
+            genesis_path.to_str().unwrap(),
+            "--validators",
+            &validator_arg,
+            "--listen",
+            &a_address,
+            "--tls-cert",
+            &a_server_cert,
+            "--tls-key",
+            &a_server_key,
+            "--client-ca",
+            &ca_path,
+            "--peer-pins",
+            &hex(&b_client_pin),
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start node A");
+    wait_until_listening(&mut node_a, &a_address);
 
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut synced = false;
