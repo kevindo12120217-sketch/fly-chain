@@ -78,8 +78,7 @@ impl PeerMessage {
         if version != P2P_PROTOCOL_VERSION {
             return Err(P2pError::UnsupportedVersion(version));
         }
-        let payload_len =
-            u32::from_le_bytes([frame[6], frame[7], frame[8], frame[9]]) as usize;
+        let payload_len = u32::from_le_bytes([frame[6], frame[7], frame[8], frame[9]]) as usize;
         if payload_len > MAX_FRAME_BYTES {
             return Err(P2pError::FrameTooLarge);
         }
