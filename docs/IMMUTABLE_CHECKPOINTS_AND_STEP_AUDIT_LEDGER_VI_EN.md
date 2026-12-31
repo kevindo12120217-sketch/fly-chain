@@ -155,3 +155,6 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - Do not mark this reproduction commit as fully CI-verified until a workflow on the corrected source head completes successfully.
 - Security status unchanged: FLY-002 OPEN / production blocker.
 
+
+
+- 2026-12-31: Corrected FLY-002 rollback-reproduction source head `64b2274b2212647aec6777cbb666a476ee4807f9` passed exact-head GitHub Actions run `52991639675` (attempt 2), job `164077335848`: Rust toolchain setup, rustfmt check, full workspace tests, Clippy with warnings denied, RustSec tool installation, and cargo-audit all PASS. The run was retried after its first attempt was cancelled during toolchain installation; the successful second attempt is the evidence recorded here. This is automated-gate evidence only. FLY-002 remains OPEN because the test demonstrates disk rollback acceptance and no trusted monotonic witness is implemented. No next security step is signed off by this CI result.
