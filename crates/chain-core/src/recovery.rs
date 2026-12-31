@@ -1085,7 +1085,9 @@ impl PersistentRecoveryRegistry {
             use std::os::unix::fs::OpenOptionsExt;
             // Refuse a symlink at the final lock-file component atomically
             // with open(2), rather than checking the path before opening it.
-            lock_options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+            lock_options
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
         }
         let lock_file = lock_options.open(&lock_path).map_err(|error| {
             #[cfg(unix)]
