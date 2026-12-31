@@ -95,10 +95,28 @@ pub fn run_tls_p2p_listener_until(
     }
 
     let mut peer_threads = Vec::new();
+    let mut terminal_error = None;
     loop {
         if stop.load(Ordering::Acquire) {
             break;
         }
+
+        // Reap completed handlers continuously. Without this, a long-lived
+        // listener would retain one JoinHandle per historical connection.
+        let mut index = 0;
+        while index < peer_threads.len() {
+            if peer_threads[index].is_finished() {
+                let handle = peer_threads.swap_remove(index);
+                if handle.join().is_err() && terminal_error.is_none() {
+                    terminal_error = Some(NodeRuntimeError::Io(
+                        "peer handler thread panicked".into(),
+                    ));
+                }
+            } else {
+                index += 1;
+            }
+        }
+
         match listener.accept() {
             Ok((socket, _peer_address)) => {
                 if ACTIVE_PEERS
@@ -130,25 +148,34 @@ pub fn run_tls_p2p_listener_until(
                     Ok(handle) => peer_threads.push(handle),
                     Err(error) => {
                         ACTIVE_PEERS.fetch_sub(1, Ordering::AcqRel);
-                        return Err(NodeRuntimeError::Io(error.to_string()));
+                        terminal_error = Some(NodeRuntimeError::Io(error.to_string()));
+                        break;
                     }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(50));
             }
-            Err(error) => return Err(NodeRuntimeError::Io(error.to_string())),
+            Err(error) => {
+                terminal_error = Some(NodeRuntimeError::Io(error.to_string()));
+                break;
+            }
         }
     }
 
     // Stop accepting first, then wait for every admitted peer handler to exit.
     // Each handler has bounded socket I/O timeouts, so this drain is bounded.
     for handle in peer_threads {
-        handle
-            .join()
-            .map_err(|_| NodeRuntimeError::Io("peer handler thread panicked".into()))?;
+        if handle.join().is_err() && terminal_error.is_none() {
+            terminal_error = Some(NodeRuntimeError::Io(
+                "peer handler thread panicked".into(),
+            ));
+        }
     }
-    Ok(())
+    match terminal_error {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
 }
 
 fn serve_peer(
