@@ -436,7 +436,7 @@ mod tests {
             ValidatorSafetyStore::open(&path, "fly-test", &key),
             Err(ValidatorSafetyError::Io(_))
         ));
-        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("safelock"));
         let _ = fs::remove_file(target);
     }
