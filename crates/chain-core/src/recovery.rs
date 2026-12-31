@@ -1083,9 +1083,17 @@ impl PersistentRecoveryRegistry {
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
-            lock_options.mode(0o600);
+            // Refuse a symlink at the final lock-file component atomically
+            // with open(2), rather than checking the path before opening it.
+            lock_options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
         }
-        let lock_file = lock_options.open(&lock_path)?;
+        let lock_file = lock_options.open(&lock_path).map_err(|error| {
+            #[cfg(unix)]
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                return RecoveryStorageError::UnsafePath;
+            }
+            RecoveryStorageError::Io(error)
+        })?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1093,11 +1101,17 @@ impl PersistentRecoveryRegistry {
         }
         lock_file.try_lock_exclusive()?;
 
-        let metadata = match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err(RecoveryStorageError::UnsafePath);
-            }
-            Ok(metadata) => metadata,
+        let mut snapshot_options = OpenOptions::new();
+        snapshot_options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // O_NOFOLLOW closes the symlink check/open race for the final
+            // snapshot path component. Ancestor-directory traversal is separate.
+            snapshot_options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+        }
+        let mut snapshot_file = match snapshot_options.open(&path) {
+            Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let store = Self {
                     path,
@@ -1108,8 +1122,18 @@ impl PersistentRecoveryRegistry {
                 store.persist(&store.registry)?;
                 return Ok(store);
             }
-            Err(error) => return Err(RecoveryStorageError::Io(error)),
+            Err(error) => {
+                #[cfg(unix)]
+                if error.raw_os_error() == Some(libc::ELOOP) {
+                    return Err(RecoveryStorageError::UnsafePath);
+                }
+                return Err(RecoveryStorageError::Io(error));
+            }
         };
+
+        // Inspect and read the same opened file descriptor. Do not perform a
+        // path metadata check followed by a separate path-based read.
+        let metadata = snapshot_file.metadata()?;
         if !metadata.is_file() {
             return Err(RecoveryStorageError::UnsafePath);
         }
@@ -1119,9 +1143,17 @@ impl PersistentRecoveryRegistry {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+            snapshot_file.set_permissions(fs::Permissions::from_mode(0o600))?;
         }
-        let bytes = fs::read(&path)?;
+        use std::io::Read;
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        snapshot_file
+            .by_ref()
+            .take(MAX_RECOVERY_STORE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_RECOVERY_STORE_BYTES {
+            return Err(RecoveryStorageError::StoreTooLarge);
+        }
         if bytes.len() < RECOVERY_STORE_MAGIC.len()
             || &bytes[..RECOVERY_STORE_MAGIC.len()] != RECOVERY_STORE_MAGIC
         {
@@ -1357,6 +1389,26 @@ mod persistent_tests {
         let _ = fs::remove_file(&link);
         let _ = fs::remove_file(&target);
         let _ = fs::remove_file(link.with_extension("recovery-lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_registry_rejects_symlink_lock_path() {
+        use std::os::unix::fs::symlink;
+
+        let target = temp_path();
+        let store_path = temp_path();
+        let lock_path = store_path.with_extension("recovery-lock");
+        fs::write(&target, b"lock-target").unwrap();
+        symlink(&target, &lock_path).unwrap();
+
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&store_path),
+            Err(RecoveryStorageError::UnsafePath)
+        ));
+
+        let _ = fs::remove_file(&lock_path);
+        let _ = fs::remove_file(&target);
     }
 
     #[test]
