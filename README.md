@@ -2,8 +2,8 @@
 
 Independent privacy-first blockchain research and development project for the Flysmartglobal ecosystem.
 
-> **Status: early scaffold / architecture research. Not a live network.**
-> This repository does not contain a production-ready privacy protocol, audited consensus, a deployed mainnet, or a transferable FLY coin.
+> **Status: research prototype with an authenticated serving/syncing node (B1 work in progress). Not a live network.**
+> This repository does not contain production-ready privacy, BFT consensus, a deployed mainnet, or a transferable FLY coin.
 
 ## Project direction
 
@@ -55,6 +55,31 @@ Independent privacy-first blockchain research and development project for the Fl
 5. Run a public testnet and obtain independent security reviews.
 6. Only then consider mainnet, legal review, and public distribution.
 
+## B1 node runtime — current implementation status
+
+The current B1 branch adds a serving-only `fly-node` executable in
+`crates/chain-core/src/bin/fly-node.rs`. It opens and replays a certified
+chain store, serves bounded P2P messages over mutual TLS, validates pinned
+peer certificates, and can continuously synchronize certified block batches
+from configured seed endpoints. It supports graceful signal shutdown and
+bounded peer-handler lifecycle management.
+
+The persistent store holds an exclusive OS-level lock for its lifetime. The
+test suite includes a separate-process lock probe to verify that a second
+process cannot open the same store concurrently. CI runs formatting, all
+workspace targets, and RustSec dependency auditing.
+
+**B1 is not yet declared complete.** Remaining acceptance work includes
+multi-node/multi-process network synchronization and recovery tests, adversarial
+TLS/P2P and resource-exhaustion testing, and a completed dependency audit.
+This runtime does not implement block production, transaction submission,
+mempool integration, fork choice, or live BFT consensus. It must not be
+described as a production blockchain or used to custody real funds.
+
+Operational configuration and exact limitations are documented in
+`docs/B1_NODE_OPERATIONS.md`; security-critical follow-up work is tracked in
+`docs/PRODUCTION_SECURITY_IMPLEMENTATION_PLAN.md`.
+
 ## Current executable prototype
 
 The Rust core now includes an early hash-linked block/execution prototype in `crates/chain-core/src/block.rs`:
@@ -70,7 +95,7 @@ Run locally with:
 cargo test --workspace --all-targets
 ```
 
-**Important limitations:** this is not a live peer-to-peer blockchain or complete BFT consensus. The validator set is static and supplied by the caller; there are no proposal/vote rounds, view changes, networking, validator governance, persistent storage, production genesis/supply rules, or shielded transactions. SHA-256 block linking and quorum-certificate verification alone do not make a secure chain. Do not use this prototype for real funds.
+**Important limitations:** this is not a complete BFT consensus system. The current B1 branch adds an authenticated TLS serving/syncing node and persistent certified-chain storage, but no proposal/vote rounds, view changes, validator governance, production genesis/supply rules, or shielded transactions. SHA-256 block linking and quorum-certificate verification alone do not make a secure chain. Do not use this prototype for real funds.
 
 ## FLYUSD issuance prototype\n\nThe core now includes an experimental `stablecoin` state machine with a distinct `FLYUSD` asset ID, six-decimal integer accounting, issuer-only minting, holder burns, a separate reserve-guardian role, monotonically increasing reserve-report sequence numbers, a reserve ceiling, and an emergency pause. Unit tests cover the state transitions and rejection cases.\n\n**Critical limitation:** reserve attestations are only an internal trust-boundary placeholder. No bank/custodian integration, signed reserve reports, legal issuer, real USD reserves, redemption service, independent attestation, or production governance exists. Passing code tests does not prove USD backing or a 1:1 market peg. The module must not be used to issue real-value tokens.\n\n## P2P wire protocol prototype
 
@@ -88,7 +113,7 @@ The core includes a bounded in-memory `Mempool` in `crates/chain-core/src/mempoo
 
 The core now includes `PersistentChain` in `crates/chain-core/src/storage.rs`. It stores a versioned binary snapshot containing the genesis ledger state and certified blocks, writes through a temporary file followed by sync and rename, and reconstructs state by replaying every block on open. Replay rechecks transaction signatures, validator signatures, quorum, block linkage, and state transitions against the validator set supplied by the caller. Tests cover restart/replay, invalid-certificate atomicity, corrupted store headers, and genesis mismatch.
 
-**Limitations:** this is a local single-process snapshot store with a 64 MiB file limit, not a production database, pruning/indexing system, multi-process lock, distributed state sync, or crash-recovery proof. The validator set is external/static and must match the chain's configured set. The chain still lacks a complete BFT protocol, P2P networking, wallet, shielded transaction circuits, and production genesis/monetary rules.
+**Limitations:** this is a local single-process snapshot store with a 64 MiB file limit, not a production database, pruning/indexing system, distributed state sync, or crash-recovery proof. The current B1 branch adds an OS-level exclusive process lock; see the B1 section above. The validator set is external/static and must match the chain's configured set. The chain still lacks a complete BFT protocol, P2P networking, wallet, shielded transaction circuits, and production genesis/monetary rules.
 
 ## Transaction authentication prototype
 
