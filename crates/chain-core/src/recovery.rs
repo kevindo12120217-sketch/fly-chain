@@ -985,7 +985,6 @@ impl From<std::io::Error> for RecoveryStorageError {
 
 impl PersistentRecoveryRegistry {
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, RecoveryStorageError> {
-        use std::fs;
         use fs2::FileExt;
         use std::fs::{self, OpenOptions};
 
