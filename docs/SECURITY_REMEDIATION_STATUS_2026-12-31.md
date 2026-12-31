@@ -18,22 +18,25 @@ Review basis: source inspection of the branch at the time of this update. This i
 | FLY-004 — snapshot integrity | Snapshot state root is checked; `open_verified` additionally checks externally supplied height and app hash. | Partially mitigated; production callers must exclusively supply authenticated consensus commitments and handle rollback. |
 | FLY-005 — TLS handshake timeout | Client and server helpers set read/write handshake timeouts. | Source-level mitigation present; runtime DoS testing remains required. |
 | FLY-006 — mTLS validator identity | Validator-specific TLS helpers compare the peer leaf SHA-256 fingerprint with an expected trusted pin. | Partially mitigated; pin lifecycle, revocation, rotation and binding to active validator-set versions need operational proof. |
-| FLY-007 — CI supply chain | Checkout action is pinned to an immutable commit SHA and workflow permissions are read-only. Rust is installed from the mutable `stable` channel. | Partially mitigated; pin and maintain a tested toolchain version and review all action/tool dependencies. |
+| FLY-007 — CI supply chain | Checkout action is pinned to an immutable commit SHA and workflow permissions are read-only. `rust-toolchain.toml` pins Rust 1.101.0 and requests rustfmt/Clippy components. | Improved reproducibility; continue reviewing action/tool dependencies and update the pin only with tested changes. |
 | FLY-008 — complete BFT consensus | Static quorum-certificate verification exists, but no complete proposal/vote rounds, locking, view changes, validator-set transitions or production consensus integration. | Open; mainnet blocker. |
 | FLY-009 — production mobile wallet | Rust encrypted keystore exists; Android Keystore / iOS Keychain / Secure Enclave native custody and recovery/signing UX are not implemented. | Open; real-funds blocker. |
 | FLY-010 — FLYUSD reserve proof | Prototype arithmetic/attestation state exists, but no authenticated bank/custodian evidence or independent assurance. | Open; issuance must remain disabled. |
 
 ## Latest P2P framing changes
 
-The P2P framing module now includes regression tests that assert:
+The P2P framing and TCP transport modules now include regression tests that assert:
 - an announced payload larger than the 2 MiB frame limit is rejected before payload decoding;
-- an in-limit announced payload with missing bytes is rejected as a length mismatch.
+- an in-limit announced payload with missing bytes is rejected as a length mismatch;
+- every truncated prefix of a valid frame is rejected;
+- mismatched announced lengths at frame boundaries are rejected;
+- the TCP transport rejects an oversized frame after reading only its fixed header, without attempting to read payload bytes.
 
 These are source-level tests only until the workflow reports a successful run against the exact commit. They do not establish complete P2P security; peer authentication, resource controls, malformed-message fuzzing, and adversarial network tests remain necessary.
 
 ## Required verification before B1 sign-off
 
-1. Run `cargo fmt --all -- --check`, `cargo test --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo audit` on the exact candidate commit; retain CI logs and dependency/audit outputs.
+1. Run `cargo fmt --all -- --check`, `cargo test --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo audit` on the exact candidate commit using the pinned Rust toolchain; retain CI logs and dependency/audit outputs.
 2. Add parser and protocol fuzzing for P2P frames, block/certificate decoding, snapshot import, keystore files and recovery proposals.
 3. Run multi-process TLS/P2P adversarial tests: stalled handshakes, invalid pins, revoked/rotated certificates, oversized frames, peer churn, disconnect/reconnect and resource exhaustion.
 4. Verify that all externally reachable state-changing APIs require authenticated authorization and that snapshots are opened only against independently authenticated consensus commitments.
