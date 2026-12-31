@@ -486,4 +486,46 @@ mod tests {
             .unwrap();
         let _ = fs::remove_file(path);
     }
+
+    #[test]
+    fn tampered_vote_signature_is_rejected_when_reopening_journal() {
+        let path = path();
+        let lock_path = path.with_extension("safelock");
+        let key = SigningKey::from_bytes(&[52; 32]);
+        {
+            let mut store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+            store
+                .sign_vote(7, 0, VoteStep::Precommit, [9; 32], &key)
+                .unwrap();
+        }
+
+        let mut bytes = fs::read(&path).unwrap();
+        *bytes.last_mut().expect("serialized journal is non-empty") ^= 1;
+        fs::write(&path, bytes).unwrap();
+
+        assert!(matches!(
+            ValidatorSafetyStore::open(&path, "fly-test", &key),
+            Err(ValidatorSafetyError::InvalidStoredSignature)
+        ));
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(lock_path);
+    }
+
+    #[test]
+    fn truncated_journal_is_rejected_when_reopening() {
+        let path = path();
+        let lock_path = path.with_extension("safelock");
+        let key = SigningKey::from_bytes(&[53; 32]);
+        {
+            let _store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        }
+
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
+        assert!(ValidatorSafetyStore::open(&path, "fly-test", &key).is_err());
+
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_file(lock_path);
+    }
+
 }
