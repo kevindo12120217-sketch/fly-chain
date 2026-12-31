@@ -10,6 +10,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use ed25519_dalek::{Signature, Signer, SigningKey};
@@ -58,6 +59,15 @@ fn open_private_file(path: &Path, truncate: bool) -> Result<File, ValidatorSafet
     }
     restrict_file_permissions(&file)?;
     Ok(file)
+}
+
+static TEMP_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn unique_temporary_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    let sequence = TEMP_FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(".{}.{}.safetmp", std::process::id(), sequence));
+    path.with_file_name(name)
 }
 
 const MAGIC: &[u8; 8] = b"FLYSAFE1";
@@ -321,7 +331,7 @@ impl ValidatorSafetyStore {
                     .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
             }
         }
-        let temp_path = self.path.with_extension("safetmp");
+        let temp_path = unique_temporary_path(&self.path);
         let mut file = open_private_file(&temp_path, true)?;
         file.write_all(MAGIC)
             .and_then(|_| file.write_all(&payload))
@@ -481,37 +491,35 @@ mod tests {
     }
 
     #[test]
-    fn stale_temporary_file_is_not_truncated_or_overwritten() {
+    fn stale_temporary_file_does_not_block_journal_reopen() {
         let path = path();
-        let temp_path = path.with_extension("safetmp");
-        fs::write(&temp_path, b"preserve-me").unwrap();
+        let stale_temp_path = path.with_extension("safetmp");
+        fs::write(&stale_temp_path, b"preserve-me").unwrap();
         let key = SigningKey::from_bytes(&[56; 32]);
-        assert!(matches!(
-            ValidatorSafetyStore::open(&path, "fly-test", &key),
-            Err(ValidatorSafetyError::Io(_))
-        ));
-        assert_eq!(fs::read(&temp_path).unwrap(), b"preserve-me");
-        let _ = fs::remove_file(temp_path);
+        let store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
+        assert_eq!(fs::read(&stale_temp_path).unwrap(), b"preserve-me");
+        drop(store);
+        let _ = fs::remove_file(stale_temp_path);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("safelock"));
     }
 
     #[cfg(unix)]
     #[test]
-    fn symlink_temporary_file_is_not_followed_or_overwritten() {
+    fn symlink_temporary_file_does_not_block_or_overwrite_target() {
         use std::os::unix::fs::symlink;
         let path = path();
-        let temp_path = path.with_extension("safetmp");
+        let stale_temp_path = path.with_extension("safetmp");
         let target = path.with_extension("temp-target");
         fs::write(&target, b"preserve-target").unwrap();
-        symlink(&target, &temp_path).unwrap();
+        symlink(&target, &stale_temp_path).unwrap();
         let key = SigningKey::from_bytes(&[57; 32]);
-        assert!(matches!(
-            ValidatorSafetyStore::open(&path, "fly-test", &key),
-            Err(ValidatorSafetyError::Io(_))
-        ));
+        let store = ValidatorSafetyStore::open(&path, "fly-test", &key).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"preserve-target");
-        let _ = fs::remove_file(temp_path);
+        drop(store);
+        let _ = fs::remove_file(stale_temp_path);
         let _ = fs::remove_file(target);
+        let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("safelock"));
     }
 
