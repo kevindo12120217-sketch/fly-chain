@@ -1428,7 +1428,12 @@ mod persistent_tests {
         let lock_path = store_path.with_extension("recovery-lock");
         let c_path = CString::new(lock_path.as_os_str().as_bytes()).unwrap();
         let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
-        assert_eq!(result, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
         assert!(matches!(
             PersistentRecoveryRegistry::open(&store_path),
             Err(RecoveryStorageError::UnsafePath)
