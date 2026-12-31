@@ -118,3 +118,19 @@ The test writes two valid signed votes, restores the earlier correctly signed jo
 - The workspace tests, Clippy, and cargo-audit steps were skipped in that failed run; they must not be reported as passed for the reproduction commit.
 - Awaiting exact-head CI for the formatting-corrected source commit. FLY-002 remains OPEN / production blocker.
 
+
+
+## Exact-head CI verification — FLY-002 rollback reproduction (2026-12-31)
+
+Corrected source head tested: `64b2274b2212647aec6777cbb666a476ee4807f9`.
+GitHub Actions run: `52991639675`, attempt 2; job: `164077335848`.
+Result: **SUCCESS**.
+
+- Rust toolchain installation: PASS.
+- `cargo fmt --all -- --check`: PASS.
+- `cargo test --workspace --all-targets`: PASS.
+- `cargo clippy --workspace --all-targets -- -D warnings`: PASS.
+- RustSec tool installation: PASS.
+- `cargo audit --deny warnings`: PASS.
+
+This verifies the corrected source head's automated gates, including the rollback-reproduction test. It does not remediate rollback, establish trusted monotonic freshness, integrate the journal into BFT signing, or constitute an independent security audit. FLY-002 remains OPEN / production blocker.
