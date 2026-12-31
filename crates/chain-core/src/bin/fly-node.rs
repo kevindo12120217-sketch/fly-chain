@@ -5,6 +5,7 @@
 
 use std::{
     env,
+    fs,
     net::TcpListener,
     process,
     sync::{
@@ -24,7 +25,7 @@ use fly_chain_core::{
 
 fn usage() {
     eprintln!(
-        "Usage: fly-node --chain-id ID --node-id ID --store PATH \\\n\
+        "Usage: fly-node --chain-id ID --node-id ID --store PATH --genesis FILE \\\n\
          --validators PUBKEY[,PUBKEY...] --listen HOST:PORT \\\n\
          --tls-cert FILE --tls-key FILE --client-ca FILE --peer-pins SHA256[,SHA256...] \\\n\
          [--sync-peer HOST:PORT --peer-server-name DNS --peer-ca FILE \\\n\
@@ -63,6 +64,20 @@ fn required<'a>(
         .ok_or_else(|| format!("missing --{key}"))
 }
 
+fn load_genesis(path: &str, expected_chain_id: &str) -> Result<LedgerState, String> {
+    let bytes = fs::read(path)
+        .map_err(|error| format!("cannot read genesis file {path}: {error}"))?;
+    let genesis: LedgerState = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("cannot parse genesis JSON {path}: {error}"))?;
+    if genesis.chain_id != expected_chain_id {
+        return Err("genesis chain_id does not match --chain-id".into());
+    }
+    if genesis.accounts.keys().any(|address| address.trim().is_empty()) {
+        return Err("genesis contains an empty account address".into());
+    }
+    Ok(genesis)
+}
+
 fn run() -> Result<(), String> {
     let mut values = std::collections::BTreeMap::new();
     let mut args = env::args().skip(1);
@@ -82,11 +97,27 @@ fn run() -> Result<(), String> {
         }
     }
 
+    const ALLOWED: &[&str] = &[
+        "chain-id", "node-id", "store", "genesis", "validators", "listen",
+        "tls-cert", "tls-key", "client-ca", "peer-pins", "sync-peers",
+        "sync-peer", "peer-server-name", "peer-ca", "client-cert", "client-key",
+        "peer-pin",
+    ];
+    if let Some(unknown) = values.keys().find(|key| !ALLOWED.contains(&key.as_str())) {
+        return Err(format!("unknown argument --{unknown}"));
+    }
+    if values.contains_key("sync-peers") && values.contains_key("sync-peer") {
+        return Err("use only one of --sync-peers or --sync-peer".into());
+    }
+
     let chain_id = required(&values, "chain-id")?.to_owned();
     if chain_id.is_empty() || chain_id.len() > 64 {
         return Err("--chain-id must contain 1..=64 bytes".into());
     }
     let node_id = required(&values, "node-id")?.to_owned();
+    if node_id.trim().is_empty() {
+        return Err("--node-id must not be empty".into());
+    }
     let store_path = required(&values, "store")?;
     let listen = required(&values, "listen")?;
     let validator_keys = required(&values, "validators")?
@@ -113,7 +144,7 @@ fn run() -> Result<(), String> {
         return Err("at least one --peer-pins entry is required".into());
     }
 
-    let genesis = LedgerState::new(chain_id.clone());
+    let genesis = load_genesis(required(&values, "genesis")?, &chain_id)?;
     let store = open_shared_store(store_path, genesis, &validators)
         .map_err(|error| format!("chain store recovery failed: {error:?}"))?;
     let recovered = {
@@ -146,7 +177,6 @@ fn run() -> Result<(), String> {
                 addresses: peer_addresses
                     .split(',')
                     .map(str::trim)
-                    .filter(|address| !address.is_empty())
                     .map(str::to_owned)
                     .collect(),
                 server_name: peer_name.to_owned(),
