@@ -970,6 +970,9 @@ pub struct PersistentRecoveryRegistry {
     // Held for the lifetime of the store so separate processes cannot race
     // snapshot reads, updates, or atomic renames for the same path.
     _lock_file: std::fs::File,
+    // Any persistence failure is treated as uncertain because rename may have
+    // succeeded before a later directory-sync error was reported.
+    poisoned: bool,
 }
 
 #[derive(Debug)]
@@ -981,6 +984,7 @@ pub enum RecoveryStorageError {
     UnsafePath,
     Encoding(String),
     Recovery(RecoveryError),
+    PersistenceUncertain,
 }
 
 impl From<std::io::Error> for RecoveryStorageError {
@@ -1026,6 +1030,7 @@ impl PersistentRecoveryRegistry {
                     path,
                     registry: RecoveryRegistry::default(),
                     _lock_file: lock_file,
+                    poisoned: false,
                 };
                 store.persist(&store.registry)?;
                 return Ok(store);
@@ -1063,6 +1068,7 @@ impl PersistentRecoveryRegistry {
             path,
             registry: snapshot.registry,
             _lock_file: lock_file,
+            poisoned: false,
         })
     }
 
@@ -1075,11 +1081,26 @@ impl PersistentRecoveryRegistry {
     where
         F: FnOnce(&mut RecoveryRegistry) -> Result<(), RecoveryError>,
     {
+        self.commit_with(operation)
+    }
+
+    fn commit_with<T, F>(&mut self, operation: F) -> Result<T, RecoveryStorageError>
+    where
+        F: FnOnce(&mut RecoveryRegistry) -> Result<T, RecoveryError>,
+    {
+        if self.poisoned {
+            return Err(RecoveryStorageError::PersistenceUncertain);
+        }
         let mut next = self.registry.clone();
-        operation(&mut next).map_err(RecoveryStorageError::Recovery)?;
-        self.persist(&next)?;
+        let result = operation(&mut next).map_err(RecoveryStorageError::Recovery)?;
+        if self.persist(&next).is_err() {
+            // The write may have been renamed successfully even if directory
+            // synchronization failed. Never permit another mutation in-process.
+            self.poisoned = true;
+            return Err(RecoveryStorageError::PersistenceUncertain);
+        }
         self.registry = next;
-        Ok(())
+        Ok(result)
     }
 
     fn persist(&self, registry: &RecoveryRegistry) -> Result<(), RecoveryStorageError> {
@@ -1164,13 +1185,9 @@ impl PersistentRecoveryRegistry {
         height: u64,
         policy_version: u32,
     ) -> Result<[u8; 32], RecoveryStorageError> {
-        let mut next = self.registry.clone();
-        let hash = next
-            .record_council_containment(council, proposal, signatures, height, policy_version)
-            .map_err(RecoveryStorageError::Recovery)?;
-        self.persist(&next)?;
-        self.registry = next;
-        Ok(hash)
+        self.commit_with(|next| {
+            next.record_council_containment(council, proposal, signatures, height, policy_version)
+        })
     }
 
     #[allow(dead_code)] // Verification authority integration remains a production blocker.
@@ -1190,13 +1207,9 @@ impl PersistentRecoveryRegistry {
         height: u64,
         policy_version: u32,
     ) -> Result<[u8; 32], RecoveryStorageError> {
-        let mut next = self.registry.clone();
-        let hash = next
-            .approve_recovery_proposal(council, proposal, signatures, height, policy_version)
-            .map_err(RecoveryStorageError::Recovery)?;
-        self.persist(&next)?;
-        self.registry = next;
-        Ok(hash)
+        self.commit_with(|next| {
+            next.approve_recovery_proposal(council, proposal, signatures, height, policy_version)
+        })
     }
 
     /// Persistently closes an incident after the registry's transition checks.
@@ -1268,6 +1281,19 @@ mod persistent_tests {
         let _ = fs::remove_file(&link);
         let _ = fs::remove_file(&target);
         let _ = fs::remove_file(link.with_extension("recovery-lock"));
+    }
+
+    #[test]
+    fn persistent_registry_fails_closed_after_persistence_uncertainty() {
+        let path = temp_path();
+        let mut store = PersistentRecoveryRegistry::open(&path).unwrap();
+        store.poisoned = true;
+        assert!(matches!(
+            store.commit(|_| Ok(())),
+            Err(RecoveryStorageError::PersistenceUncertain)
+        ));
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
     }
 
     #[test]
