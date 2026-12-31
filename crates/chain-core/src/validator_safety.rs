@@ -8,7 +8,7 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -41,11 +41,16 @@ fn open_private_file(path: &Path, truncate: bool) -> Result<File, ValidatorSafet
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
     }
     let file = options
         .open(path)
         .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+    if !file.metadata().map_err(|error| ValidatorSafetyError::Io(error.to_string()))?.is_file() {
+        return Err(ValidatorSafetyError::InvalidFile);
+    }
     restrict_file_permissions(&file)?;
     Ok(file)
 }
@@ -133,14 +138,47 @@ impl ValidatorSafetyStore {
         let public_key = signing_key.verifying_key().to_bytes();
         let validator_address = address_from_public_key(&public_key);
 
-        if path.exists() {
-            let metadata =
-                fs::metadata(&path).map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
-            if metadata.len() > MAX_FILE_BYTES {
-                return Err(ValidatorSafetyError::FileTooLarge);
+        let mut snapshot_options = OpenOptions::new();
+        snapshot_options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            snapshot_options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        }
+        let snapshot_file = match snapshot_options.open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let store = Self {
+                    path,
+                    chain_id,
+                    validator_address,
+                    votes: Vec::new(),
+                    poisoned: false,
+                    _lock_file: lock_file,
+                };
+                store.persist(&store.votes)?;
+                return Ok(store);
             }
-            let bytes =
-                fs::read(&path).map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+            Err(error) => return Err(ValidatorSafetyError::Io(error.to_string())),
+        };
+        let metadata = snapshot_file
+            .metadata()
+            .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+        if !metadata.is_file() {
+            return Err(ValidatorSafetyError::InvalidFile);
+        }
+        if metadata.len() > MAX_FILE_BYTES {
+            return Err(ValidatorSafetyError::FileTooLarge);
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        snapshot_file
+            .take(MAX_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| ValidatorSafetyError::Io(error.to_string()))?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+            return Err(ValidatorSafetyError::FileTooLarge);
+        }
+        {
             if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
                 return Err(ValidatorSafetyError::InvalidFile);
             }
@@ -185,17 +223,6 @@ impl ValidatorSafetyStore {
                 poisoned: false,
                 _lock_file: lock_file,
             })
-        } else {
-            let store = Self {
-                path,
-                chain_id,
-                validator_address,
-                votes: Vec::new(),
-                poisoned: false,
-                _lock_file: lock_file,
-            };
-            store.persist(&store.votes)?;
-            Ok(store)
         }
     }
 
