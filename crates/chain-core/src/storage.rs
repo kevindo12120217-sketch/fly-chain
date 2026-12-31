@@ -375,15 +375,31 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn refuses_second_writer_for_same_store_path() {
-        let path = temp_path("exclusive-lock");
+        let path = match std::env::var_os("FLY_CHAIN_LOCK_PROBE_PATH") {
+            Some(path) => {
+                let (genesis, _, set, _) = setup();
+                let result = PersistentChain::open(path, genesis, &set);
+                assert!(matches!(
+                    result,
+                    Err(StorageError::Io(ref error))
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                ), "a separate process must not acquire an already-held store lock");
+                return;
+            }
+            None => temp_path("exclusive-lock-process"),
+        };
+
         let (genesis, _, set, _) = setup();
         let first = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
-        let second = PersistentChain::open(&path, genesis.clone(), &set);
-        assert!(matches!(
-            second,
-            Err(StorageError::Io(ref error))
-                if error.kind() == std::io::ErrorKind::WouldBlock
-        ));
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("storage::tests::refuses_second_writer_for_same_store_path")
+            .arg("--nocapture")
+            .env("FLY_CHAIN_LOCK_PROBE_PATH", &path)
+            .status()
+            .expect("spawn independent lock probe process");
+        assert!(child.success(), "second process must be denied the store lock");
+
         drop(first);
         let reopened = PersistentChain::open(&path, genesis, &set);
         assert!(reopened.is_ok(), "lock should be released when store drops");
