@@ -216,7 +216,7 @@ fn is_canonical_fly_address(address: &str) -> bool {
 }
 
 fn validate_passphrase(passphrase: &str) -> Result<(), WalletError> {
-    let length = passphrase.as_bytes().len();
+    let length = passphrase.len();
     if length < MIN_PASSPHRASE_BYTES {
         return Err(WalletError::PassphraseTooShort);
     }
