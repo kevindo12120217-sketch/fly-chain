@@ -40,6 +40,8 @@ For every engineering step:
 | C-003 | `1413eebb28932b3025f27484b00c290f89b08725` | Flysmart Global wallet integration blueprint | Source snapshot preserved; CI not established |
 | C-004 | `77a9db4da9cff85fb91aca649b2ae10625bfa8f2` | Dual-network customer launch plan | Source snapshot preserved; CI not established |
 | C-005 | `9527be46eaaf03df61cb48afdd39dfc4e5da2a8c` | Multilingual wallet, custody options, KYC and 12-phase roadmap | Source snapshot preserved; push workflow query returned no runs |
+| C-006 | `9a42ed1014b1d609154da28add52c782ca857990` | S-01A pre-change source checkpoint | Preserved before genesis input-bound change |
+| C-007 | `98de9bbcfef675415196f416a98eee0c1aba4558` | S-01A implementation: bounded genesis file read + regression test | Source committed; tests/CI not verified |
 
 These commits are historical checkpoints, not claims that their contents passed tests.
 
@@ -114,3 +116,5 @@ No result may be changed to PASS without a linked exact-commit log or report.
 - 2026-12-31: S-01A pre-change checkpoint C-006 recorded at `9a42ed1014b1d609154da28add52c782ca857990`; identified unbounded local genesis-file read for bounded remediation.
 
 - 2026-12-31: S-01A implementation committed as `98de9bbcfef675415196f416a98eee0c1aba4558`; verification remains pending.
+
+- 2026-12-31: C-007 records the S-01A implementation commit `98de9bbcfef675415196f416a98eee0c1aba4558`. The subsequent documentation-only commit `e85921c6094436fb6637ea586a5d20613a494007` records the pending audit gate. No CI run was returned for the implementation commit.
