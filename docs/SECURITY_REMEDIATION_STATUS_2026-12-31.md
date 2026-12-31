@@ -23,6 +23,16 @@ Review basis: source inspection of the branch at the time of this update. This i
 | FLY-009 — production mobile wallet | Rust encrypted keystore exists; Android Keystore / iOS Keychain / Secure Enclave native custody and recovery/signing UX are not implemented. | Open; real-funds blocker. |
 | FLY-010 — FLYUSD reserve proof | Prototype arithmetic/attestation state exists, but no authenticated bank/custodian evidence or independent assurance. | Open; issuance must remain disabled. |
 
+## S-01A — genesis configuration input bound (2026-12-31)
+
+**Finding:** the serving-node CLI previously read the entire operator-supplied genesis JSON file with an unbounded `fs::read` before deserialization. This is a local startup/configuration resource-exhaustion hardening issue; it is not a claim of remote unauthenticated exploitability.
+
+**Change committed:** `98de9bbcfef675415196f416a98eee0c1aba4558`
+- Reads at most 16 MiB + 1 byte using `Read::take`, then rejects input above 16 MiB before JSON parsing.
+- Adds regression test `rejects_oversized_genesis_file_before_json_parsing`.
+
+**Audit disposition:** IMPLEMENTED — NOT VERIFIED. Source diff inspected. No exact-commit Rust test, formatting, Clippy, or cargo-audit result has been obtained. GitHub Actions lookup returned no workflow runs for the implementation commit. Do not mark this finding closed until those checks pass and the diff is independently reviewed.
+
 ## Latest P2P framing changes
 
 The P2P framing and TCP transport modules now include regression tests that assert:
