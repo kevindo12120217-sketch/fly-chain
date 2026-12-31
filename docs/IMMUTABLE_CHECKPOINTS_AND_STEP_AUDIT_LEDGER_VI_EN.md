@@ -135,3 +135,14 @@ No result may be changed to PASS without a linked exact-commit log or report.
 
 
 - 2026-12-31: Added fail-closed validator journal regression tests in source commit `6691862fc0a07866767ced2f7b249feae30fa77e`: a mutated stored vote signature is rejected on reopen, and a truncated journal is rejected on reopen. Formatting correction committed as `de53d07ed06553cf5e8beafd0af2eda4acd1876f`. Exact-head CI run `52990704366`, job `164072296919`, tested `de53d07ed06553cf5e8beafd0af2eda4acd1876f` and completed SUCCESS: format, workspace tests, Clippy, and cargo-audit all PASS. FLY-002 remains OPEN because local journal corruption checks do not prevent disk snapshot/clone rollback and the journal is not integrated into a complete BFT signing path.
+
+## FLY-002 rollback reproduction checkpoint — 2026-12-31
+
+- Source commit: `a0300aa1847432e53678231b715ae62d8c3a9015`.
+- Regression/reproduction test: `local_journal_accepts_rollback_to_an_older_valid_snapshot`.
+- Behavior observed by test: after recording two valid votes, restoring an earlier correctly signed journal snapshot causes local reopen to accept the one-vote state.
+- Security meaning: local signature verification detects tampering but does not establish freshness or prevent disk snapshot/clone rollback.
+- Status: **FLY-002 OPEN — production blocker; not remediated.**
+- Safe boundary: do not wire this journal into production signing. Require an independently trusted monotonic witness or hardware-backed monotonic service, atomic authenticated compare-and-advance, fail-closed crash recovery, and adversarial acceptance tests.
+- This commit is an audit regression test demonstrating the known limitation, not a security fix. Record CI result only after an exact-head workflow completes.
+
