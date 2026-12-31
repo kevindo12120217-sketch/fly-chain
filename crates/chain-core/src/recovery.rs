@@ -94,6 +94,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
+    #[allow(dead_code)] // Internal lifecycle hook is intentionally not wired to production callers yet.
     pub(crate) fn open_incident(
         &mut self,
         incident_id: String,
@@ -168,6 +169,7 @@ impl RecoveryRegistry {
     }
 
     /// Records a proposed containment action; it does not actually pause/freeze assets.
+    #[allow(dead_code)] // Unauthenticated convenience path is retained only for internal tests.
     pub(crate) fn record_containment(
         &mut self,
         incident_id: &str,
@@ -198,6 +200,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
+    #[allow(dead_code)] // Verification authority integration remains a production blocker.
     pub(crate) fn record_verification(
         &mut self,
         incident_id: &str,
@@ -246,6 +249,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
     pub(crate) fn close_incident(
         &mut self,
         incident_id: &str,
@@ -272,6 +276,7 @@ impl RecoveryRegistry {
         Ok(())
     }
 
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
     pub(crate) fn reject_incident(
         &mut self,
         incident_id: &str,
@@ -1065,6 +1070,7 @@ impl PersistentRecoveryRegistry {
         &self.registry
     }
 
+    #[allow(dead_code)] // Only used by lifecycle hooks not yet wired to production callers.
     fn commit<F>(&mut self, operation: F) -> Result<(), RecoveryStorageError>
     where
         F: FnOnce(&mut RecoveryRegistry) -> Result<(), RecoveryError>,
@@ -1129,6 +1135,7 @@ impl PersistentRecoveryRegistry {
         Ok(())
     }
 
+    #[allow(dead_code)] // Internal lifecycle hook is not exposed to production callers.
     pub(crate) fn open_incident(
         &mut self,
         id: String,
@@ -1139,6 +1146,7 @@ impl PersistentRecoveryRegistry {
         self.commit(|r| r.open_incident(id, asset, height, evidence))
     }
 
+    #[allow(dead_code)] // Unauthenticated convenience path is intentionally not wired.
     pub(crate) fn record_containment(
         &mut self,
         id: &str,
@@ -1165,6 +1173,7 @@ impl PersistentRecoveryRegistry {
         Ok(hash)
     }
 
+    #[allow(dead_code)] // Verification authority integration remains a production blocker.
     pub(crate) fn record_verification(
         &mut self,
         id: &str,
@@ -1191,6 +1200,7 @@ impl PersistentRecoveryRegistry {
     }
 
     /// Persistently closes an incident after the registry's transition checks.
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
     pub(crate) fn close_incident(
         &mut self,
         id: &str,
@@ -1200,6 +1210,7 @@ impl PersistentRecoveryRegistry {
     }
 
     /// Persistently rejects an incident after the registry's transition checks.
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
     pub(crate) fn reject_incident(
         &mut self,
         id: &str,
