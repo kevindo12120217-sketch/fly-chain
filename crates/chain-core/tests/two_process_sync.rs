@@ -11,7 +11,7 @@ use std::{
 
 use ed25519_dalek::{Signer, SigningKey};
 use fly_chain_core::{
-    address_from_public_key, consensus::block_certificate_signing_bytes, AccountState, Block,
+    address_from_public_key, consensus::block_certificate_signing_bytes, AccountState,
     CertifiedBlock, LedgerState, PersistentChain, SignedBlock, SignedTransaction, Transaction,
     ValidatorSet, ValidatorSignature,
 };
@@ -28,14 +28,18 @@ fn temp_dir() -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("system clock")
         .as_nanos();
-    let path = std::env::temp_dir().join(format!("fly-process-sync-{}-{stamp}", std::process::id()));
+    let path =
+        std::env::temp_dir().join(format!("fly-process-sync-{}-{stamp}", std::process::id()));
     fs::create_dir_all(&path).expect("create fixture directory");
     path
 }
 
 fn free_address() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").expect("reserve ephemeral port");
-    listener.local_addr().expect("read ephemeral address").to_string()
+    listener
+        .local_addr()
+        .expect("read ephemeral address")
+        .to_string()
 }
 
 fn wait_until_listening(child: &mut Child, address: &str) {
@@ -60,7 +64,8 @@ fn write_identity(
     usage: ExtendedKeyUsagePurpose,
 ) -> ([u8; 32], String, String) {
     let key = KeyPair::generate().expect("generate identity key");
-    let mut params = CertificateParams::new(vec!["localhost".to_owned()]).expect("certificate params");
+    let mut params =
+        CertificateParams::new(vec!["localhost".to_owned()]).expect("certificate params");
     params.extended_key_usages = vec![usage];
     let certificate = params.signed_by(&key, ca, ca_key).expect("sign identity");
     let cert_path = directory.join(format!("{prefix}.pem"));
@@ -70,7 +75,10 @@ fn write_identity(
     let pin: [u8; 32] = Sha256::digest(certificate.der().as_ref()).into();
     (
         pin,
-        cert_path.to_str().expect("UTF-8 certificate path").to_owned(),
+        cert_path
+            .to_str()
+            .expect("UTF-8 certificate path")
+            .to_owned(),
         key_path.to_str().expect("UTF-8 key path").to_owned(),
     )
 }
@@ -94,7 +102,10 @@ fn stop_node(child: &mut Child) {
         if child.try_wait().expect("poll shutdown").is_some() {
             return;
         }
-        assert!(Instant::now() < deadline, "node did not shut down gracefully");
+        assert!(
+            Instant::now() < deadline,
+            "node did not shut down gracefully"
+        );
         thread::sleep(Duration::from_millis(50));
     }
 }
@@ -128,7 +139,8 @@ fn seed_one_certified_block(
     validator_set: &ValidatorSet,
     sender_key: &SigningKey,
 ) {
-    let mut store = PersistentChain::open(store_path, genesis, validator_set).expect("open seed store");
+    let mut store =
+        PersistentChain::open(store_path, genesis, validator_set).expect("open seed store");
     let sender = address_from_public_key(&sender_key.verifying_key().to_bytes());
     let transaction = Transaction {
         chain_id: CHAIN_ID.into(),
@@ -141,7 +153,9 @@ fn seed_one_certified_block(
     let signed_transaction = SignedTransaction {
         transaction: transaction.clone(),
         public_key: sender_key.verifying_key().to_bytes(),
-        signature: sender_key.sign(&fly_chain_core::auth::signing_bytes(&transaction)).to_bytes(),
+        signature: sender_key
+            .sign(&fly_chain_core::auth::signing_bytes(&transaction))
+            .to_bytes(),
     };
     let block = store
         .chain()
@@ -175,8 +189,11 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
     let directory = temp_dir();
     let (validator_keys, validators, genesis, sender_key) = validator_fixture();
     let genesis_path = directory.join("genesis.json");
-    fs::write(&genesis_path, serde_json::to_vec(&genesis).expect("serialize genesis"))
-        .expect("write genesis");
+    fs::write(
+        &genesis_path,
+        serde_json::to_vec(&genesis).expect("serialize genesis"),
+    )
+    .expect("write genesis");
     let validator_arg = validator_keys
         .iter()
         .map(|key| hex(&key.verifying_key().to_bytes()))
@@ -192,16 +209,32 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
     let ca_path = ca_path.to_str().expect("UTF-8 CA path").to_owned();
 
     let (a_server_pin, a_server_cert, a_server_key) = write_identity(
-        &directory, "a-server", &ca, &ca_key, ExtendedKeyUsagePurpose::ServerAuth,
+        &directory,
+        "a-server",
+        &ca,
+        &ca_key,
+        ExtendedKeyUsagePurpose::ServerAuth,
     );
     let (a_client_pin, a_client_cert, a_client_key) = write_identity(
-        &directory, "a-client", &ca, &ca_key, ExtendedKeyUsagePurpose::ClientAuth,
+        &directory,
+        "a-client",
+        &ca,
+        &ca_key,
+        ExtendedKeyUsagePurpose::ClientAuth,
     );
-    let (b_server_pin, b_server_cert, b_server_key) = write_identity(
-        &directory, "b-server", &ca, &ca_key, ExtendedKeyUsagePurpose::ServerAuth,
+    let (_b_server_pin, b_server_cert, b_server_key) = write_identity(
+        &directory,
+        "b-server",
+        &ca,
+        &ca_key,
+        ExtendedKeyUsagePurpose::ServerAuth,
     );
     let (b_client_pin, b_client_cert, b_client_key) = write_identity(
-        &directory, "b-client", &ca, &ca_key, ExtendedKeyUsagePurpose::ClientAuth,
+        &directory,
+        "b-client",
+        &ca,
+        &ca_key,
+        ExtendedKeyUsagePurpose::ClientAuth,
     );
 
     let a_store = directory.join("node-a.store");
@@ -223,16 +256,26 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
     let binary = env!("CARGO_BIN_EXE_fly-node");
     let mut node_a = Command::new(binary)
         .args([
-            "--chain-id", CHAIN_ID,
-            "--node-id", "process-node-a",
-            "--store", a_store.to_str().unwrap(),
-            "--genesis", genesis_path.to_str().unwrap(),
-            "--validators", &validator_arg,
-            "--listen", &a_address,
-            "--tls-cert", &a_server_cert,
-            "--tls-key", &a_server_key,
-            "--client-ca", &ca_path,
-            "--peer-pins", &hex(&b_client_pin),
+            "--chain-id",
+            CHAIN_ID,
+            "--node-id",
+            "process-node-a",
+            "--store",
+            a_store.to_str().unwrap(),
+            "--genesis",
+            genesis_path.to_str().unwrap(),
+            "--validators",
+            &validator_arg,
+            "--listen",
+            &a_address,
+            "--tls-cert",
+            &a_server_cert,
+            "--tls-key",
+            &a_server_key,
+            "--client-ca",
+            &ca_path,
+            "--peer-pins",
+            &hex(&b_client_pin),
         ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -242,22 +285,38 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
 
     let mut node_b = Command::new(binary)
         .args([
-            "--chain-id", CHAIN_ID,
-            "--node-id", "process-node-b",
-            "--store", b_store.to_str().unwrap(),
-            "--genesis", genesis_path.to_str().unwrap(),
-            "--validators", &validator_arg,
-            "--listen", &b_address,
-            "--tls-cert", &b_server_cert,
-            "--tls-key", &b_server_key,
-            "--client-ca", &ca_path,
-            "--peer-pins", &hex(&a_client_pin),
-            "--sync-peers", &a_address,
-            "--peer-server-name", "localhost",
-            "--peer-ca", &ca_path,
-            "--client-cert", &b_client_cert,
-            "--client-key", &b_client_key,
-            "--peer-pin", &hex(&a_server_pin),
+            "--chain-id",
+            CHAIN_ID,
+            "--node-id",
+            "process-node-b",
+            "--store",
+            b_store.to_str().unwrap(),
+            "--genesis",
+            genesis_path.to_str().unwrap(),
+            "--validators",
+            &validator_arg,
+            "--listen",
+            &b_address,
+            "--tls-cert",
+            &b_server_cert,
+            "--tls-key",
+            &b_server_key,
+            "--client-ca",
+            &ca_path,
+            "--peer-pins",
+            &hex(&a_client_pin),
+            "--sync-peers",
+            &a_address,
+            "--peer-server-name",
+            "localhost",
+            "--peer-ca",
+            &ca_path,
+            "--client-cert",
+            &b_client_cert,
+            "--client-key",
+            &b_client_key,
+            "--peer-pin",
+            &hex(&a_server_pin),
         ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -271,7 +330,10 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
         if node_b.try_wait().expect("poll node B").is_some() {
             break;
         }
-        if fs::read(&b_store).map(|bytes| bytes != b_genesis_bytes).unwrap_or(false) {
+        if fs::read(&b_store)
+            .map(|bytes| bytes != b_genesis_bytes)
+            .unwrap_or(false)
+        {
             synced = true;
             break;
         }
@@ -280,12 +342,19 @@ fn two_independent_fly_nodes_sync_a_certified_block_over_pinned_mutual_tls() {
 
     stop_node(&mut node_b);
     stop_node(&mut node_a);
-    assert!(synced, "node B did not persist the certified block from node A");
+    assert!(
+        synced,
+        "node B did not persist the certified block from node A"
+    );
 
     let reopened = PersistentChain::open(&b_store, genesis, &validators)
         .expect("reopen synchronized destination store");
     assert_eq!(reopened.height(), 1, "destination must replay synced block");
-    let recipient = reopened.chain().state().accounts.get("fly1processrecipient")
+    let recipient = reopened
+        .chain()
+        .state()
+        .accounts
+        .get("fly1processrecipient")
         .expect("synced transfer recipient");
     assert_eq!(recipient.balance, 10);
 
