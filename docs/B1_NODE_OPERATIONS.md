@@ -8,6 +8,8 @@ mainnet deployment guide.
 
 - Opens the local persistent chain store and replays every stored certified
   block against the configured validator set before listening.
+- Acquires an exclusive OS-level lock for the store's lifetime, preventing a
+  second node process from concurrently opening the same data path for writes.
 - Serves bounded P2P Hello, Ping/Pong, and certified-block range requests over
   mutual TLS.
 - Requires the remote peer certificate to chain to configured CA roots and
@@ -93,6 +95,9 @@ before starting nodes. Do not use the sample allocation for real funds.
    The process-level peer cap is not a substitute for network controls.
 6. Back up the store before upgrades. Test restore and replay against the
    exact genesis and validator set before replacing a live data directory.
+7. Do not copy a live store while its node is running. The store lock prevents
+   concurrent writers but is not a backup coordination or rollback-protection
+   mechanism. Stop the node and use a tested backup procedure.
 
 ## Important limitations — B1 is not mainnet-ready
 
