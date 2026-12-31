@@ -179,3 +179,19 @@ Exact-head CI for this source commit: run `52993708747` was pending at the time 
 **Verification status:** exact-head GitHub Actions lookup for commit `93f3ff6b1dd9d593a1009fde4d789670b91a30f7` returned no run for either `push` or `pull_request` at the time of this update. Therefore compilation, workspace tests, Clippy, formatting and dependency audit are **NOT VERIFIED** for this change. Do not close FLY-003 or claim B1 sign-off. Next required checks: exact-head CI; audit all in-crate call sites; add external-crate API regression coverage proving bypass methods are inaccessible; add authenticated evidence/authority for incident opening and verification; and harden persistent-store locking, file permissions, snapshot integrity and rollback protection before any production use.
 
 **Disposition:** partially mitigated at the public API boundary; FLY-003 remains OPEN / NOT SIGNED OFF.
+
+
+## FLY-003 follow-up: persistent recovery store concurrency and file-write hardening — 2026-12-31
+
+After restricting the public wrapper mutators, the persistent wrapper was audited for process races and snapshot-write behavior. The previous implementation did not hold a process-wide lock, used a predictable temporary path with create/truncate semantics, and ignored parent-directory sync errors. These behaviors could permit concurrent process writers to race and weakened crash-durability/error reporting.
+
+Source changes on the security branch:
+- `54d24b4dfafc39498829ada33a8a5e28d058c50a`: acquire and retain an exclusive `fs2` lock file for the lifetime of `PersistentRecoveryRegistry`, serializing opens and mutations across cooperating processes.
+- `b672b335fd1032ad326dc491c77b817bb69b351f`: remove a stale temporary entry while holding the lock, create the replacement temporary file with create-new semantics and Unix mode 0600, and propagate Unix parent-directory sync failures rather than silently ignoring them. Adds a test that a second open fails while the first store holds the lock and succeeds after release.
+- `0f75637448e33d111fec36a50dcd14e093b8c630`: fixes a duplicate `std::fs` import found during manual diff review.
+
+A call-site review of `lib.rs`, `bin/fly-node.rs`, `node_runtime.rs`, `application.rs`, `tests/replicated_state.rs`, and `tests/two_process_sync.rs` found no references to the five restricted persistent recovery mutators. This is a targeted review, not an exhaustive proof over every Rust source file; GitHub code-search results for the branch were unavailable/incomplete and were not treated as evidence of absence.
+
+**Verification:** no pull_request workflow run was returned for the latest source head `0f75637448e33d111fec36a50dcd14e093b8c630`. The Rust workflow is configured for pull requests targeting `main`, and PR #3 targets `main`, but no exact-head run is currently available. Formatting, compilation, tests, Clippy and cargo-audit are therefore **NOT VERIFIED** for these changes. The manual review caught and corrected a duplicate import before this status update; only CI can establish compilation and test results.
+
+**Residual risks / limitations:** the lock is advisory and only coordinates cooperating processes; it does not protect against hostile filesystem replacement, privileged attackers, copied snapshots, disk rollback, or a compromised host. No trusted monotonic witness or authenticated evidence provenance is present. The registry still has internal crate-private mutation methods for incident opening, containment, verification and terminal transitions; those paths need an explicit authorization model and complete call-site review. FLY-003 remains OPEN / NOT SIGNED OFF; FLY-002 remains OPEN / production blocker.
