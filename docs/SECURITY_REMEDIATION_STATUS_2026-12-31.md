@@ -134,3 +134,15 @@ Result: **SUCCESS**.
 - `cargo audit --deny warnings`: PASS.
 
 This verifies the corrected source head's automated gates, including the rollback-reproduction test. It does not remediate rollback, establish trusted monotonic freshness, integrate the journal into BFT signing, or constitute an independent security audit. FLY-002 remains OPEN / production blocker.
+
+
+## FLY-002 integration-boundary audit (2026-12-31)
+
+After the exact-head CI pass above, source inspection of `crates/chain-core/src/lib.rs`, `crates/chain-core/src/validator_safety.rs`, `crates/chain-core/src/consensus.rs`, `crates/chain-core/src/node_runtime.rs`, and `crates/chain-core/Cargo.toml` confirmed the following:
+
+- `validator_safety` is exported as a module and its store/types are re-exported, but `ValidatorSafetyStore::open` and `sign_vote` are `pub(crate)`; the store is not called by the node runtime or consensus module.
+- The module itself documents that the local journal cannot prevent rollback, disk cloning, or concurrent writers and is not a BFT implementation.
+- The chain-core dependency manifest has no remote witness client/provider dependency or hardware-backed monotonic service integration.
+- The consensus module explicitly disclaims production consensus; therefore a local journal unit test cannot establish production validator signing safety.
+
+**Disposition:** no production anti-rollback integration was attempted. Introducing a fake/local witness would create false assurance; introducing a network protocol without an operator-selected, independently provisioned trust service would also be unsafe. Before implementation, the design must specify the witness trust root and deployment owner, validator/chain namespace, authenticated atomic compare-and-advance protocol, idempotency and crash-recovery semantics, timeout/availability policy, key rotation and recovery, and adversarial test environment. Production signing must remain disabled until an actual provider is provisioned and independently reviewed. FLY-002 remains OPEN.
