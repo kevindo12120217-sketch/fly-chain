@@ -26,6 +26,9 @@ const SEED_BYTES: usize = 32;
 const MIN_PASSPHRASE_BYTES: usize = 12;
 const MAX_PASSPHRASE_BYTES: usize = 1024;
 const KEYSTORE_AAD: &[u8] = b"FLY_WALLET_KEYSTORE_V2";
+const MAX_CHAIN_ID_BYTES: usize = 64;
+const FLY_ADDRESS_PREFIX: &str = "fly1";
+const FLY_ADDRESS_HEX_BYTES: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WalletError {
@@ -38,6 +41,9 @@ pub enum WalletError {
     EncryptionFailed,
     DecryptionFailed,
     WrongChainOrSender,
+    InvalidRecipient,
+    ZeroAmount,
+    InvalidChainId,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,10 +123,20 @@ impl UnlockedWallet {
         transaction: Transaction,
         expected_chain_id: &str,
     ) -> Result<SignedTransaction, WalletError> {
-        let public_key = self.public_key();
-        if transaction.chain_id != expected_chain_id
-            || transaction.from != address_from_public_key(&public_key)
+        if expected_chain_id.is_empty()
+            || expected_chain_id.len() > MAX_CHAIN_ID_BYTES
+            || transaction.chain_id != expected_chain_id
         {
+            return Err(WalletError::InvalidChainId);
+        }
+        if transaction.amount == 0 {
+            return Err(WalletError::ZeroAmount);
+        }
+        if !is_canonical_fly_address(&transaction.to) {
+            return Err(WalletError::InvalidRecipient);
+        }
+        let public_key = self.public_key();
+        if transaction.from != address_from_public_key(&public_key) {
             return Err(WalletError::WrongChainOrSender);
         }
         let signing_key = SigningKey::from_bytes(&self.seed);
@@ -189,8 +205,18 @@ impl EncryptedKeystore {
     }
 }
 
+fn is_canonical_fly_address(address: &str) -> bool {
+    let Some(hex) = address.strip_prefix(FLY_ADDRESS_PREFIX) else {
+        return false;
+    };
+    hex.len() == FLY_ADDRESS_HEX_BYTES
+        && hex
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
 fn validate_passphrase(passphrase: &str) -> Result<(), WalletError> {
-    let length = passphrase.as_bytes().len();
+    let length = passphrase.len();
     if length < MIN_PASSPHRASE_BYTES {
         return Err(WalletError::PassphraseTooShort);
     }
@@ -286,7 +312,7 @@ mod tests {
         let tx = Transaction {
             chain_id: "fly-test-1".into(),
             from: wallet.address(),
-            to: "fly1recipient".into(),
+            to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
             nonce: 0,
             amount: 10,
             fee: 1,
@@ -296,12 +322,80 @@ mod tests {
     }
 
     #[test]
-    fn wrong_sender_or_chain_cannot_be_signed() {
+    fn invalid_recipient_is_rejected_before_signing() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let tx = Transaction {
+            chain_id: "fly-test-1".into(),
+            from: wallet.address(),
+            to: "fly1recipient".into(),
+            nonce: 0,
+            amount: 10,
+            fee: 1,
+        };
+        assert_eq!(
+            wallet.sign_transaction(tx, "fly-test-1"),
+            Err(WalletError::InvalidRecipient)
+        );
+    }
+
+    #[test]
+    fn zero_value_transfer_is_rejected_before_signing() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let tx = Transaction {
+            chain_id: "fly-test-1".into(),
+            from: wallet.address(),
+            to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
+            nonce: 0,
+            amount: 0,
+            fee: 1,
+        };
+        assert_eq!(
+            wallet.sign_transaction(tx, "fly-test-1"),
+            Err(WalletError::ZeroAmount)
+        );
+    }
+
+    #[test]
+    fn malformed_chain_id_is_rejected_before_signing() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let tx = Transaction {
+            chain_id: "fly-test-1".into(),
+            from: wallet.address(),
+            to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
+            nonce: 0,
+            amount: 10,
+            fee: 1,
+        };
+        assert_eq!(
+            wallet.sign_transaction(tx, &"x".repeat(MAX_CHAIN_ID_BYTES + 1)),
+            Err(WalletError::InvalidChainId)
+        );
+    }
+
+    #[test]
+    fn wrong_chain_cannot_be_signed() {
         let wallet = UnlockedWallet::generate().unwrap();
         let tx = Transaction {
             chain_id: "other-chain".into(),
             from: wallet.address(),
-            to: "fly1recipient".into(),
+            to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
+            nonce: 0,
+            amount: 10,
+            fee: 1,
+        };
+        assert_eq!(
+            wallet.sign_transaction(tx, "fly-test-1"),
+            Err(WalletError::InvalidChainId)
+        );
+    }
+
+    #[test]
+    fn wrong_sender_cannot_be_signed() {
+        let wallet = UnlockedWallet::generate().unwrap();
+        let tx = Transaction {
+            chain_id: "fly-test-1".into(),
+            from: "fly1".to_owned() + &"b".repeat(FLY_ADDRESS_HEX_BYTES),
+            to: format!("fly1{}", "a".repeat(FLY_ADDRESS_HEX_BYTES)),
             nonce: 0,
             amount: 10,
             fee: 1,

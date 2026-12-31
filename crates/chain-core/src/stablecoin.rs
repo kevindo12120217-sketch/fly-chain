@@ -20,6 +20,7 @@ pub struct ReserveAttestation {
 }
 
 impl ReserveAttestation {
+    #[allow(dead_code)] // No authenticated reserve-report adapter exists yet.
     /// Internal trust boundary for a future verified reserve-report adapter.
     /// This does not verify a bank, custodian, account balance, or legal claim.
     pub(crate) fn from_verified_report(sequence: u64, eligible_usd_cents: u128) -> Self {
@@ -55,6 +56,7 @@ pub struct FlyUsdState {
     balances: BTreeMap<String, u128>,
 }
 
+#[allow(dead_code)] // FLYUSD issuance remains disabled pending independent reserve integration.
 impl FlyUsdState {
     pub fn new(
         issuer: impl Into<String>,
@@ -71,7 +73,8 @@ impl FlyUsdState {
         Ok(Self {
             issuer,
             reserve_guardian,
-            paused: false,
+            // FLYUSD issuance is disabled by default; governance must explicitly unpause.
+            paused: true,
             last_reserve_sequence: None,
             eligible_reserve_cents: 0,
             total_supply: 0,
@@ -93,7 +96,7 @@ impl FlyUsdState {
 
     /// Records a strictly increasing reserve report from the trusted internal boundary.
     /// Production must verify the report's signature, source, scope, freshness and approval.
-    pub fn reconcile_reserves(
+    pub(crate) fn reconcile_reserves(
         &mut self,
         caller: &str,
         attestation: ReserveAttestation,
@@ -123,7 +126,7 @@ impl FlyUsdState {
 
     /// Mints only within the latest recorded eligible-reserve ceiling.
     /// The caller identity must be supplied by authenticated consensus execution.
-    pub fn mint(
+    pub(crate) fn mint(
         &mut self,
         caller: &str,
         recipient: &str,
@@ -131,6 +134,9 @@ impl FlyUsdState {
     ) -> Result<(), StablecoinError> {
         if caller != self.issuer {
             return Err(StablecoinError::Unauthorized);
+        }
+        if self.last_reserve_sequence.is_none() {
+            return Err(StablecoinError::InvalidAttestation);
         }
         if self.paused {
             return Err(StablecoinError::AssetPaused);
@@ -140,9 +146,6 @@ impl FlyUsdState {
         }
         if amount == 0 {
             return Err(StablecoinError::ZeroAmount);
-        }
-        if self.last_reserve_sequence.is_none() {
-            return Err(StablecoinError::InvalidAttestation);
         }
         let next_supply = self
             .total_supply
@@ -165,7 +168,7 @@ impl FlyUsdState {
     }
 
     /// Burns tokens from the authenticated holder's balance.
-    pub fn burn(&mut self, caller: &str, amount: u128) -> Result<(), StablecoinError> {
+    pub(crate) fn burn(&mut self, caller: &str, amount: u128) -> Result<(), StablecoinError> {
         if self.paused {
             return Err(StablecoinError::AssetPaused);
         }
@@ -189,9 +192,12 @@ impl FlyUsdState {
     }
 
     /// Emergency pause authority is separate from issuance and reserve reconciliation.
-    pub fn set_paused(&mut self, caller: &str, paused: bool) -> Result<(), StablecoinError> {
+    pub(crate) fn set_paused(&mut self, caller: &str, paused: bool) -> Result<(), StablecoinError> {
         if caller != self.reserve_guardian {
             return Err(StablecoinError::Unauthorized);
+        }
+        if !paused && (self.last_reserve_sequence.is_none() || self.eligible_reserve_cents == 0) {
+            return Err(StablecoinError::InvalidAttestation);
         }
         self.paused = paused;
         Ok(())
@@ -206,6 +212,10 @@ mod tests {
         FlyUsdState::new("issuer", "guardian").unwrap()
     }
 
+    fn enable_test_issuance(state: &mut FlyUsdState) {
+        state.set_paused("guardian", false).unwrap();
+    }
+
     fn reserve(sequence: u64, cents: u128) -> ReserveAttestation {
         ReserveAttestation::from_verified_report(sequence, cents)
     }
@@ -215,6 +225,28 @@ mod tests {
         assert_eq!(FLYUSD_ASSET_ID, "FLYUSD");
         assert_eq!(FLYUSD_DECIMALS, 6);
         assert_eq!(FLYUSD_UNITS_PER_USD, 1_000_000);
+    }
+
+    #[test]
+    fn issuance_starts_disabled_even_after_a_reserve_report() {
+        let mut s = state();
+        assert!(s.is_paused());
+        s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
+        assert_eq!(
+            s.mint("issuer", "alice", 1),
+            Err(StablecoinError::AssetPaused)
+        );
+        assert_eq!(s.total_supply(), 0);
+    }
+
+    #[test]
+    fn issuance_cannot_be_unpaused_without_a_reserve_report() {
+        let mut s = state();
+        assert_eq!(
+            s.set_paused("guardian", false),
+            Err(StablecoinError::InvalidAttestation)
+        );
+        assert!(s.is_paused());
     }
 
     #[test]
@@ -231,6 +263,7 @@ mod tests {
     fn one_usd_reserve_supports_one_usd_token_units() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
+        enable_test_issuance(&mut s);
         s.mint("issuer", "alice", 1_000_000).unwrap();
         assert_eq!(s.total_supply(), 1_000_000);
         assert_eq!(s.balance_of("alice"), 1_000_000);
@@ -240,6 +273,7 @@ mod tests {
     fn mint_cannot_exceed_eligible_reserve_ceiling() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
+        enable_test_issuance(&mut s);
         assert_eq!(
             s.mint("issuer", "alice", 1_000_001),
             Err(StablecoinError::ReserveLimitExceeded)
@@ -288,6 +322,7 @@ mod tests {
     fn reserve_reduction_below_supply_is_rejected_atomically() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
+        enable_test_issuance(&mut s);
         s.mint("issuer", "alice", 1_000_000).unwrap();
         assert_eq!(
             s.reconcile_reserves("guardian", reserve(2, 99)),
@@ -300,6 +335,7 @@ mod tests {
     fn burn_reduces_supply_and_holder_balance() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
+        enable_test_issuance(&mut s);
         s.mint("issuer", "alice", 500_000).unwrap();
         s.burn("alice", 125_000).unwrap();
         assert_eq!(s.balance_of("alice"), 375_000);
@@ -310,6 +346,7 @@ mod tests {
     fn guardian_pause_blocks_mint_and_burn() {
         let mut s = state();
         s.reconcile_reserves("guardian", reserve(1, 100)).unwrap();
+        enable_test_issuance(&mut s);
         s.mint("issuer", "alice", 100).unwrap();
         s.set_paused("guardian", true).unwrap();
         assert_eq!(

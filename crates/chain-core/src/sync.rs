@@ -37,9 +37,7 @@ pub fn sync_once(
     validators: &ValidatorSet,
     limit: u16,
 ) -> Result<usize, SyncError> {
-    if limit == 0 || limit > 128 {
-        return Err(SyncError::InvalidLimit);
-    }
+    validate_limit(limit)?;
     let from_height = store
         .height()
         .checked_add(1)
@@ -76,6 +74,14 @@ pub fn sync_once(
     Ok(count)
 }
 
+fn validate_limit(limit: u16) -> Result<(), SyncError> {
+    if limit == 0 || limit > 128 {
+        Err(SyncError::InvalidLimit)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,13 +93,5 @@ mod tests {
         assert!(matches!(result, Err(SyncError::InvalidLimit)));
         assert!(validate_limit(128).is_ok());
         assert!(matches!(validate_limit(129), Err(SyncError::InvalidLimit)));
-    }
-}
-
-fn validate_limit(limit: u16) -> Result<(), SyncError> {
-    if limit == 0 || limit > 128 {
-        Err(SyncError::InvalidLimit)
-    } else {
-        Ok(())
     }
 }

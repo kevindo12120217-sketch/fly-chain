@@ -21,6 +21,8 @@ pub struct PeerRecord {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PeerManagerError {
     InvalidPeerId,
+    InvalidChainId,
+    InvalidCapacity,
     WrongChain,
     UnsupportedVersion,
     CapacityReached,
@@ -38,8 +40,11 @@ pub struct PeerManager {
 impl PeerManager {
     pub fn new(chain_id: impl Into<String>, max_peers: usize) -> Result<Self, PeerManagerError> {
         let chain_id = chain_id.into();
-        if chain_id.is_empty() || chain_id.len() > MAX_CHAIN_ID_BYTES || max_peers == 0 {
-            return Err(PeerManagerError::InvalidPeerId);
+        if chain_id.is_empty() || chain_id.len() > MAX_CHAIN_ID_BYTES {
+            return Err(PeerManagerError::InvalidChainId);
+        }
+        if max_peers == 0 {
+            return Err(PeerManagerError::InvalidCapacity);
         }
         Ok(Self {
             chain_id,
@@ -149,6 +154,22 @@ mod tests {
             best_height: height,
             tip_hash: [height as u8; 32],
         }
+    }
+
+    #[test]
+    fn rejects_invalid_chain_id_and_zero_capacity() {
+        assert!(matches!(
+            PeerManager::new("", 1),
+            Err(PeerManagerError::InvalidChainId)
+        ));
+        assert!(matches!(
+            PeerManager::new("x".repeat(MAX_CHAIN_ID_BYTES + 1), 1),
+            Err(PeerManagerError::InvalidChainId)
+        ));
+        assert!(matches!(
+            PeerManager::new("fly-test", 0),
+            Err(PeerManagerError::InvalidCapacity)
+        ));
     }
 
     #[test]

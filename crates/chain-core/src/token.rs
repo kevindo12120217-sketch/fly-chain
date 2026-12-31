@@ -40,6 +40,7 @@ pub struct TokenRegistry {
     frozen_tokens: BTreeSet<String>,
 }
 
+#[allow(dead_code)] // Token mutations are not yet connected to authenticated consensus execution.
 impl TokenRegistry {
     /// Return a read-only token definition. Mutations must go through guarded registry methods.
     pub fn get_token(&self, token_id: &str) -> Option<&TokenDefinition> {
@@ -53,7 +54,7 @@ impl TokenRegistry {
 
     /// Freeze or unfreeze a token using its configured owner authority.
     /// In production, caller must be derived from verified consensus transaction auth.
-    pub fn set_frozen(
+    pub(crate) fn set_frozen(
         &mut self,
         token_id: &str,
         caller: &str,
@@ -85,7 +86,7 @@ impl TokenRegistry {
 
     /// Register a token with a fixed maximum supply and owner-controlled mint authority.
     /// Creation starts with zero supply; minting is a separate explicit operation.
-    pub fn create_token(
+    pub(crate) fn create_token(
         &mut self,
         token_id: String,
         name: String,
@@ -123,7 +124,7 @@ impl TokenRegistry {
     }
 
     /// Mint tokens. In a real chain, caller identity must come from verified transaction auth.
-    pub fn mint(
+    pub(crate) fn mint(
         &mut self,
         token_id: &str,
         caller: &str,
@@ -161,7 +162,7 @@ impl TokenRegistry {
         Ok(())
     }
 
-    pub fn transfer(
+    pub(crate) fn transfer(
         &mut self,
         token_id: &str,
         sender: &str,
@@ -200,7 +201,7 @@ impl TokenRegistry {
         Ok(())
     }
 
-    pub fn burn(
+    pub(crate) fn burn(
         &mut self,
         token_id: &str,
         holder: &str,

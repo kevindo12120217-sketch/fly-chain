@@ -218,4 +218,55 @@ mod tests {
         };
         assert_eq!(message.encode_frame(), Err(P2pError::InvalidMessage));
     }
+
+    #[test]
+    fn rejects_oversized_announced_frame_before_payload_decode() {
+        let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES);
+        frame.extend_from_slice(FRAME_MAGIC);
+        frame.extend_from_slice(&P2P_PROTOCOL_VERSION.to_le_bytes());
+        frame.extend_from_slice(&((MAX_FRAME_BYTES as u32) + 1).to_le_bytes());
+        assert_eq!(
+            PeerMessage::decode_frame(&frame),
+            Err(P2pError::FrameTooLarge)
+        );
+    }
+
+    #[test]
+    fn rejects_announced_in_bounds_payload_when_bytes_are_missing() {
+        let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES);
+        frame.extend_from_slice(FRAME_MAGIC);
+        frame.extend_from_slice(&P2P_PROTOCOL_VERSION.to_le_bytes());
+        frame.extend_from_slice(&1_u32.to_le_bytes());
+        assert_eq!(
+            PeerMessage::decode_frame(&frame),
+            Err(P2pError::LengthMismatch)
+        );
+    }
+
+    #[test]
+    fn rejects_every_truncated_prefix_of_a_valid_frame() {
+        let frame = hello().encode_frame().unwrap();
+        for end in 0..frame.len() {
+            assert_eq!(
+                PeerMessage::decode_frame(&frame[..end]),
+                Err(P2pError::LengthMismatch),
+                "truncated frame accepted at prefix length {end}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_mismatched_announced_lengths_at_frame_boundaries() {
+        let valid = hello().encode_frame().unwrap();
+        let payload_len = valid.len() - FRAME_HEADER_BYTES;
+        for announced in [0usize, 1, payload_len - 1, payload_len + 1, MAX_FRAME_BYTES] {
+            let mut frame = valid.clone();
+            frame[6..10].copy_from_slice(&(announced as u32).to_le_bytes());
+            assert_eq!(
+                PeerMessage::decode_frame(&frame),
+                Err(P2pError::LengthMismatch),
+                "mismatched announced length {announced} was accepted"
+            );
+        }
+    }
 }

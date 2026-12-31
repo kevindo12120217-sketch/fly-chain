@@ -61,6 +61,9 @@ pub enum InvoiceError {
 }
 
 impl PaymentInvoice {
+    // Keep the explicit constructor arguments for source compatibility: each value
+    // is a distinct invoice invariant and grouping them now would break callers.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         invoice_id: impl Into<String>,
         order_ref: impl Into<String>,

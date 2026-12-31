@@ -7,7 +7,10 @@
 //! governance. State-changing methods require trusted caller authorization.
 
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 const MAX_ID_LEN: usize = 128;
 
@@ -83,6 +86,78 @@ impl RecoveryRegistry {
         !value.trim().is_empty() && value.len() <= MAX_ID_LEN
     }
 
+    /// Validate persisted state against its append-only event history before
+    /// accepting it after restart. This detects malformed/internally inconsistent
+    /// snapshots, but does not provide external anti-rollback protection.
+    fn validate_snapshot(&self) -> bool {
+        let mut statuses = BTreeMap::<String, IncidentStatus>::new();
+        for (index, event) in self.events.iter().enumerate() {
+            if u64::try_from(index).ok() != Some(event.sequence) {
+                return false;
+            }
+            let Some(incident) = self.incidents.get(&event.incident_id) else {
+                return false;
+            };
+            let current = statuses.get(&event.incident_id).copied();
+            let next = match &event.kind {
+                RecoveryEventKind::IncidentOpened { asset_id, .. } => {
+                    if current.is_some() || asset_id != &incident.asset_id {
+                        return false;
+                    }
+                    IncidentStatus::Detected
+                }
+                RecoveryEventKind::ContainmentRecorded { .. } => {
+                    if current != Some(IncidentStatus::Detected) {
+                        return false;
+                    }
+                    IncidentStatus::ContainmentRecorded
+                }
+                RecoveryEventKind::VerificationRecorded { .. } => {
+                    if current != Some(IncidentStatus::ContainmentRecorded) {
+                        return false;
+                    }
+                    IncidentStatus::Verified
+                }
+                RecoveryEventKind::RecoveryApprovalRecorded { .. } => {
+                    if current != Some(IncidentStatus::Verified) {
+                        return false;
+                    }
+                    IncidentStatus::RecoveryApproved
+                }
+                RecoveryEventKind::IncidentClosed { .. } => {
+                    if !matches!(
+                        current,
+                        Some(IncidentStatus::Verified | IncidentStatus::RecoveryApproved)
+                    ) {
+                        return false;
+                    }
+                    IncidentStatus::Closed
+                }
+                RecoveryEventKind::IncidentRejected { .. } => {
+                    if matches!(
+                        current,
+                        None | Some(IncidentStatus::Closed | IncidentStatus::Rejected)
+                    ) {
+                        return false;
+                    }
+                    IncidentStatus::Rejected
+                }
+            };
+            statuses.insert(event.incident_id.clone(), next);
+        }
+
+        self.incidents.iter().all(|(id, incident)| {
+            Self::valid_id(id)
+                && Self::valid_id(&incident.id)
+                && Self::valid_id(&incident.asset_id)
+                && id == &incident.id
+                && statuses.get(id).copied() == Some(incident.status)
+        }) && self
+            .used_claim_nonces
+            .iter()
+            .all(|(id, _)| self.incidents.contains_key(id))
+    }
+
     fn append(&mut self, incident_id: &str, kind: RecoveryEventKind) -> Result<(), RecoveryError> {
         let sequence =
             u64::try_from(self.events.len()).map_err(|_| RecoveryError::InvalidTransition)?;
@@ -94,7 +169,8 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn open_incident(
+    #[allow(dead_code)] // Internal lifecycle hook is intentionally not wired to production callers yet.
+    pub(crate) fn open_incident(
         &mut self,
         incident_id: String,
         asset_id: String,
@@ -126,7 +202,7 @@ impl RecoveryRegistry {
     }
 
     /// Records a 4-of-7 approved containment request. No asset state is changed.
-    pub fn record_council_containment(
+    pub(crate) fn record_council_containment(
         &mut self,
         council: &RecoveryCouncil,
         proposal: &ContainmentProposal,
@@ -168,7 +244,8 @@ impl RecoveryRegistry {
     }
 
     /// Records a proposed containment action; it does not actually pause/freeze assets.
-    pub fn record_containment(
+    #[allow(dead_code)] // Unauthenticated convenience path is retained only for internal tests.
+    pub(crate) fn record_containment(
         &mut self,
         incident_id: &str,
         scope: String,
@@ -198,7 +275,8 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn record_verification(
+    #[allow(dead_code)] // Verification authority integration remains a production blocker.
+    pub(crate) fn record_verification(
         &mut self,
         incident_id: &str,
         evidence_hash: [u8; 32],
@@ -222,7 +300,8 @@ impl RecoveryRegistry {
     }
 
     /// Records an approval reference only. No threshold certificate is verified here.
-    pub fn record_recovery_approval(
+    #[allow(dead_code)] // Workflow hook is not wired to consensus authorization yet.
+    pub(crate) fn record_recovery_approval(
         &mut self,
         incident_id: &str,
         proposal_hash: [u8; 32],
@@ -245,7 +324,8 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn close_incident(
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
+    pub(crate) fn close_incident(
         &mut self,
         incident_id: &str,
         evidence_hash: [u8; 32],
@@ -271,7 +351,8 @@ impl RecoveryRegistry {
         Ok(())
     }
 
-    pub fn reject_incident(
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
+    pub(crate) fn reject_incident(
         &mut self,
         incident_id: &str,
         evidence_hash: [u8; 32],
@@ -300,7 +381,7 @@ impl RecoveryRegistry {
     /// Verifies a 4-of-7 council certificate and atomically records a one-time
     /// recovery claim. This authorizes a proposal record only; it does not mint
     /// tokens or transfer balances.
-    pub fn approve_recovery_proposal(
+    pub(crate) fn approve_recovery_proposal(
         &mut self,
         council: &RecoveryCouncil,
         proposal: &RecoveryProposal,
@@ -952,6 +1033,24 @@ mod council_tests {
     }
 }
 
+static RECOVERY_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+fn unique_recovery_temp_path(path: &std::path::Path) -> std::path::PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    let sequence = RECOVERY_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    name.push(format!(
+        ".{}.{}.{}.recovery-tmp",
+        std::process::id(),
+        timestamp,
+        sequence
+    ));
+    path.with_file_name(name)
+}
+
 const RECOVERY_STORE_MAGIC: &[u8; 8] = b"FLYRECV1";
 const MAX_RECOVERY_STORE_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -961,6 +1060,12 @@ const MAX_RECOVERY_STORE_BYTES: u64 = 16 * 1024 * 1024;
 pub struct PersistentRecoveryRegistry {
     path: std::path::PathBuf,
     registry: RecoveryRegistry,
+    // Held for the lifetime of the store so separate processes cannot race
+    // snapshot reads, updates, or atomic renames for the same path.
+    _lock_file: std::fs::File,
+    // Any persistence failure is treated as uncertain because rename may have
+    // succeeded before a later directory-sync error was reported.
+    poisoned: bool,
 }
 
 #[derive(Debug)]
@@ -969,8 +1074,11 @@ pub enum RecoveryStorageError {
     InvalidMagic,
     UnsupportedVersion(u32),
     StoreTooLarge,
+    UnsafePath,
     Encoding(String),
     Recovery(RecoveryError),
+    InvalidState,
+    PersistenceUncertain,
 }
 
 impl From<std::io::Error> for RecoveryStorageError {
@@ -981,21 +1089,97 @@ impl From<std::io::Error> for RecoveryStorageError {
 
 impl PersistentRecoveryRegistry {
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self, RecoveryStorageError> {
-        use std::fs;
+        use fs2::FileExt;
+        use std::fs::{self, OpenOptions};
+
         let path = path.as_ref().to_path_buf();
-        if !path.exists() {
-            let store = Self {
-                path,
-                registry: RecoveryRegistry::default(),
-            };
-            store.persist(&store.registry)?;
-            return Ok(store);
+        let lock_path = path.with_extension("recovery-lock");
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
         }
-        let metadata = fs::metadata(&path)?;
+        let mut lock_options = OpenOptions::new();
+        lock_options.create(true).read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // Refuse a symlink at the final lock-file component atomically
+            // with open(2), rather than checking the path before opening it.
+            lock_options
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        }
+        let lock_file = lock_options.open(&lock_path).map_err(|error| {
+            #[cfg(unix)]
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                return RecoveryStorageError::UnsafePath;
+            }
+            RecoveryStorageError::Io(error)
+        })?;
+        if !lock_file.metadata()?.is_file() {
+            return Err(RecoveryStorageError::UnsafePath);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            lock_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        lock_file.try_lock_exclusive()?;
+
+        let mut snapshot_options = OpenOptions::new();
+        snapshot_options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // O_NOFOLLOW closes the symlink check/open race for the final
+            // snapshot path component. Ancestor-directory traversal is separate.
+            snapshot_options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        }
+        let mut snapshot_file = match snapshot_options.open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let store = Self {
+                    path,
+                    registry: RecoveryRegistry::default(),
+                    _lock_file: lock_file,
+                    poisoned: false,
+                };
+                store.persist(&store.registry)?;
+                return Ok(store);
+            }
+            Err(error) => {
+                #[cfg(unix)]
+                if error.raw_os_error() == Some(libc::ELOOP) {
+                    return Err(RecoveryStorageError::UnsafePath);
+                }
+                return Err(RecoveryStorageError::Io(error));
+            }
+        };
+
+        // Inspect and read the same opened file descriptor. Do not perform a
+        // path metadata check followed by a separate path-based read.
+        let metadata = snapshot_file.metadata()?;
+        if !metadata.is_file() {
+            return Err(RecoveryStorageError::UnsafePath);
+        }
         if metadata.len() > MAX_RECOVERY_STORE_BYTES {
             return Err(RecoveryStorageError::StoreTooLarge);
         }
-        let bytes = fs::read(&path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            snapshot_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        use std::io::Read;
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        snapshot_file
+            .by_ref()
+            .take(MAX_RECOVERY_STORE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_RECOVERY_STORE_BYTES {
+            return Err(RecoveryStorageError::StoreTooLarge);
+        }
         if bytes.len() < RECOVERY_STORE_MAGIC.len()
             || &bytes[..RECOVERY_STORE_MAGIC.len()] != RECOVERY_STORE_MAGIC
         {
@@ -1011,9 +1195,14 @@ impl PersistentRecoveryRegistry {
         if snapshot.version != 1 {
             return Err(RecoveryStorageError::UnsupportedVersion(snapshot.version));
         }
+        if !snapshot.registry.validate_snapshot() {
+            return Err(RecoveryStorageError::InvalidState);
+        }
         Ok(Self {
             path,
             registry: snapshot.registry,
+            _lock_file: lock_file,
+            poisoned: false,
         })
     }
 
@@ -1021,15 +1210,31 @@ impl PersistentRecoveryRegistry {
         &self.registry
     }
 
+    #[allow(dead_code)] // Only used by lifecycle hooks not yet wired to production callers.
     fn commit<F>(&mut self, operation: F) -> Result<(), RecoveryStorageError>
     where
         F: FnOnce(&mut RecoveryRegistry) -> Result<(), RecoveryError>,
     {
+        self.commit_with(operation)
+    }
+
+    fn commit_with<T, F>(&mut self, operation: F) -> Result<T, RecoveryStorageError>
+    where
+        F: FnOnce(&mut RecoveryRegistry) -> Result<T, RecoveryError>,
+    {
+        if self.poisoned {
+            return Err(RecoveryStorageError::PersistenceUncertain);
+        }
         let mut next = self.registry.clone();
-        operation(&mut next).map_err(RecoveryStorageError::Recovery)?;
-        self.persist(&next)?;
+        let result = operation(&mut next).map_err(RecoveryStorageError::Recovery)?;
+        if self.persist(&next).is_err() {
+            // The write may have been renamed successfully even if directory
+            // synchronization failed. Never permit another mutation in-process.
+            self.poisoned = true;
+            return Err(RecoveryStorageError::PersistenceUncertain);
+        }
         self.registry = next;
-        Ok(())
+        Ok(result)
     }
 
     fn persist(&self, registry: &RecoveryRegistry) -> Result<(), RecoveryStorageError> {
@@ -1055,30 +1260,41 @@ impl PersistentRecoveryRegistry {
                 fs::create_dir_all(parent)?;
             }
         }
-        let temp = self.path.with_extension("recovery-tmp");
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temp)?;
-        file.write_all(RECOVERY_STORE_MAGIC)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
+        // Never delete or reuse a predictable stale temp path: a crash-left
+        // file or attacker-created symlink must not block or redirect a write.
+        let temp = unique_recovery_temp_path(&self.path);
+        let mut temp_options = OpenOptions::new();
+        temp_options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            temp_options.mode(0o600);
+        }
+        let mut file: File = temp_options.open(&temp)?;
+        let write_result = file
+            .write_all(RECOVERY_STORE_MAGIC)
+            .and_then(|_| file.write_all(&payload))
+            .and_then(|_| file.sync_all());
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temp);
+            return Err(RecoveryStorageError::Io(error));
+        }
+        drop(file);
         if let Err(error) = fs::rename(&temp, &self.path) {
             let _ = fs::remove_file(&temp);
             return Err(RecoveryStorageError::Io(error));
         }
         if let Some(parent) = self.path.parent() {
             if !parent.as_os_str().is_empty() {
-                if let Ok(directory) = File::open(parent) {
-                    let _ = directory.sync_all();
-                }
+                #[cfg(unix)]
+                File::open(parent)?.sync_all()?;
             }
         }
         Ok(())
     }
 
-    pub fn open_incident(
+    #[allow(dead_code)] // Internal lifecycle hook is not exposed to production callers.
+    pub(crate) fn open_incident(
         &mut self,
         id: String,
         asset: String,
@@ -1088,7 +1304,8 @@ impl PersistentRecoveryRegistry {
         self.commit(|r| r.open_incident(id, asset, height, evidence))
     }
 
-    pub fn record_containment(
+    #[allow(dead_code)] // Unauthenticated convenience path is intentionally not wired.
+    pub(crate) fn record_containment(
         &mut self,
         id: &str,
         scope: String,
@@ -1105,16 +1322,13 @@ impl PersistentRecoveryRegistry {
         height: u64,
         policy_version: u32,
     ) -> Result<[u8; 32], RecoveryStorageError> {
-        let mut next = self.registry.clone();
-        let hash = next
-            .record_council_containment(council, proposal, signatures, height, policy_version)
-            .map_err(RecoveryStorageError::Recovery)?;
-        self.persist(&next)?;
-        self.registry = next;
-        Ok(hash)
+        self.commit_with(|next| {
+            next.record_council_containment(council, proposal, signatures, height, policy_version)
+        })
     }
 
-    pub fn record_verification(
+    #[allow(dead_code)] // Verification authority integration remains a production blocker.
+    pub(crate) fn record_verification(
         &mut self,
         id: &str,
         evidence: [u8; 32],
@@ -1130,17 +1344,14 @@ impl PersistentRecoveryRegistry {
         height: u64,
         policy_version: u32,
     ) -> Result<[u8; 32], RecoveryStorageError> {
-        let mut next = self.registry.clone();
-        let hash = next
-            .approve_recovery_proposal(council, proposal, signatures, height, policy_version)
-            .map_err(RecoveryStorageError::Recovery)?;
-        self.persist(&next)?;
-        self.registry = next;
-        Ok(hash)
+        self.commit_with(|next| {
+            next.approve_recovery_proposal(council, proposal, signatures, height, policy_version)
+        })
     }
 
     /// Persistently closes an incident after the registry's transition checks.
-    pub fn close_incident(
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
+    pub(crate) fn close_incident(
         &mut self,
         id: &str,
         evidence: [u8; 32],
@@ -1149,7 +1360,8 @@ impl PersistentRecoveryRegistry {
     }
 
     /// Persistently rejects an incident after the registry's transition checks.
-    pub fn reject_incident(
+    #[allow(dead_code)] // Lifecycle hook is not wired to authenticated production callers.
+    pub(crate) fn reject_incident(
         &mut self,
         id: &str,
         evidence: [u8; 32],
@@ -1174,6 +1386,162 @@ mod persistent_tests {
             .unwrap()
             .as_nanos();
         std::env::temp_dir().join(format!("fly-recovery-{}-{stamp}.bin", std::process::id()))
+    }
+
+    #[test]
+    fn stale_recovery_temp_file_is_preserved_and_does_not_block_open() {
+        let path = temp_path();
+        let stale_temp = path.with_extension("recovery-tmp");
+        fs::write(&stale_temp, b"preserve-recovery-temp").unwrap();
+
+        let store = PersistentRecoveryRegistry::open(&path).unwrap();
+        assert_eq!(fs::read(&stale_temp).unwrap(), b"preserve-recovery-temp");
+        drop(store);
+
+        let _ = fs::remove_file(&stale_temp);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
+    }
+
+    #[test]
+    fn persistent_registry_rejects_a_second_process_lock() {
+        let path = temp_path();
+        let first = PersistentRecoveryRegistry::open(&path).unwrap();
+        let second = PersistentRecoveryRegistry::open(&path);
+        assert!(matches!(second, Err(RecoveryStorageError::Io(_))));
+        drop(first);
+        assert!(PersistentRecoveryRegistry::open(&path).is_ok());
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_registry_rejects_symlink_store_path() {
+        use std::os::unix::fs::symlink;
+
+        let target = temp_path();
+        let link = temp_path();
+        fs::write(&target, b"not-a-store").unwrap();
+        symlink(&target, &link).unwrap();
+
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&link),
+            Err(RecoveryStorageError::UnsafePath)
+        ));
+
+        let _ = fs::remove_file(&link);
+        let _ = fs::remove_file(&target);
+        let _ = fs::remove_file(link.with_extension("recovery-lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_registry_rejects_fifo_store_path_without_blocking() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+        let path = temp_path();
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        // A FIFO must be rejected without waiting for a writer to connect.
+        let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&path),
+            Err(RecoveryStorageError::UnsafePath)
+        ));
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_registry_rejects_fifo_lock_path() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+        let store_path = temp_path();
+        let lock_path = store_path.with_extension("recovery-lock");
+        let c_path = CString::new(lock_path.as_os_str().as_bytes()).unwrap();
+        let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&store_path),
+            Err(RecoveryStorageError::UnsafePath)
+        ));
+        let _ = fs::remove_file(&lock_path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_registry_rejects_symlink_lock_path() {
+        use std::os::unix::fs::symlink;
+
+        let target = temp_path();
+        let store_path = temp_path();
+        let lock_path = store_path.with_extension("recovery-lock");
+        fs::write(&target, b"lock-target").unwrap();
+        symlink(&target, &lock_path).unwrap();
+
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&store_path),
+            Err(RecoveryStorageError::UnsafePath)
+        ));
+
+        let _ = fs::remove_file(&lock_path);
+        let _ = fs::remove_file(&target);
+    }
+
+    #[test]
+    fn persistent_registry_rejects_inconsistent_snapshot_event_sequence() {
+        #[derive(serde::Serialize)]
+        struct Snapshot<'a> {
+            version: u32,
+            registry: &'a RecoveryRegistry,
+        }
+
+        let path = temp_path();
+        let mut registry = RecoveryRegistry::default();
+        registry
+            .open_incident("snapshot-1".into(), "FLY".into(), 3, [4; 32])
+            .unwrap();
+        registry.events[0].sequence = 9;
+        let payload = postcard::to_allocvec(&Snapshot {
+            version: 1,
+            registry: &registry,
+        })
+        .unwrap();
+        let mut bytes = RECOVERY_STORE_MAGIC.to_vec();
+        bytes.extend_from_slice(&payload);
+        fs::write(&path, bytes).unwrap();
+
+        assert!(matches!(
+            PersistentRecoveryRegistry::open(&path),
+            Err(RecoveryStorageError::InvalidState)
+        ));
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
+    }
+
+    #[test]
+    fn persistent_registry_fails_closed_after_persistence_uncertainty() {
+        let path = temp_path();
+        let mut store = PersistentRecoveryRegistry::open(&path).unwrap();
+        store.poisoned = true;
+        assert!(matches!(
+            store.commit(|_| Ok(())),
+            Err(RecoveryStorageError::PersistenceUncertain)
+        ));
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("recovery-lock"));
     }
 
     #[test]

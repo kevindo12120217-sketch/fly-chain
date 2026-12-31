@@ -8,7 +8,11 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
+
+#[cfg(unix)]
+use std::os::unix::{fs::OpenOptionsExt, fs::PermissionsExt};
 
 use crate::{auth::SignedTransaction, AuthenticationError, LedgerState, TransactionError};
 use serde::{Deserialize, Serialize};
@@ -16,7 +20,26 @@ use serde::{Deserialize, Serialize};
 const MAGIC: &[u8; 8] = b"FLYAPP01";
 const FORMAT_VERSION: u32 = 1;
 const MAX_STATE_BYTES: u64 = 64 * 1024 * 1024;
+static STATE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Create a new owner-only temporary state file without following symlinks.
+/// Non-Unix deployments must enforce equivalent filesystem ACLs externally.
+fn open_private_state_file(path: &Path) -> Result<File, AppError> {
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options
+        .open(path)
+        .map_err(|e| AppError::Io(e.to_string()))?;
+    #[cfg(unix)]
+    file.set_permissions(fs::Permissions::from_mode(0o600))
+        .map_err(|e| AppError::Io(e.to_string()))?;
+    Ok(file)
+}
 pub const MAX_PROPOSAL_TRANSACTIONS: usize = 4096;
+pub const MAX_SIGNED_TRANSACTION_BYTES: usize = 4096;
+pub const MAX_APPLICATION_CHAIN_ID_BYTES: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AppError {
@@ -25,11 +48,14 @@ pub enum AppError {
     InvalidStore,
     UnsupportedVersion(u32),
     WrongChain,
+    InvalidChainId,
     InvalidTransaction(AuthenticationError),
     Execution(TransactionError),
     NoPendingFinalize,
     HeightMismatch,
     ProposalTooLarge,
+    TransactionTooLarge,
+    CommitmentMismatch,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +71,7 @@ struct AppSnapshot {
     height: u64,
     genesis_state: LedgerState,
     state: LedgerState,
+    state_root: [u8; 32],
 }
 
 pub struct DeterministicApplication {
@@ -57,8 +84,11 @@ pub struct DeterministicApplication {
 
 impl DeterministicApplication {
     /// Open a persisted application state, or initialize it from genesis.
-    pub fn open(path: impl AsRef<Path>, genesis: LedgerState) -> Result<Self, AppError> {
+    pub(crate) fn open(path: impl AsRef<Path>, genesis: LedgerState) -> Result<Self, AppError> {
         let path = path.as_ref().to_path_buf();
+        if genesis.chain_id.is_empty() || genesis.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES {
+            return Err(AppError::InvalidChainId);
+        }
         if !path.exists() {
             let app = Self {
                 path,
@@ -83,8 +113,18 @@ impl DeterministicApplication {
         if snapshot.version != FORMAT_VERSION {
             return Err(AppError::UnsupportedVersion(snapshot.version));
         }
+        if snapshot.state.chain_id.is_empty()
+            || snapshot.state.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES
+            || snapshot.genesis_state.chain_id.is_empty()
+            || snapshot.genesis_state.chain_id.len() > MAX_APPLICATION_CHAIN_ID_BYTES
+        {
+            return Err(AppError::InvalidChainId);
+        }
         if snapshot.genesis_state.state_root() != genesis.state_root() {
             return Err(AppError::WrongChain);
+        }
+        if snapshot.state.state_root() != snapshot.state_root {
+            return Err(AppError::CommitmentMismatch);
         }
         Ok(Self {
             path,
@@ -93,6 +133,23 @@ impl DeterministicApplication {
             state: snapshot.state,
             pending: None,
         })
+    }
+
+    /// Open a snapshot only when it matches the height and app hash committed
+    /// by the consensus layer or another independently trusted checkpoint.
+    /// This prevents accepting a modified or rolled-back snapshot when the
+    /// caller supplies an authenticated external commitment.
+    pub fn open_verified(
+        path: impl AsRef<Path>,
+        genesis: LedgerState,
+        expected_height: u64,
+        expected_app_hash: [u8; 32],
+    ) -> Result<Self, AppError> {
+        let app = Self::open(path, genesis)?;
+        if app.height != expected_height || app.app_hash() != expected_app_hash {
+            return Err(AppError::CommitmentMismatch);
+        }
+        Ok(app)
     }
 
     pub fn height(&self) -> u64 {
@@ -109,6 +166,9 @@ impl DeterministicApplication {
 
     /// ABCI CheckTx equivalent: authenticate and simulate against committed state.
     pub fn check_tx(&self, raw: &[u8]) -> Result<(), AppError> {
+        if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+            return Err(AppError::TransactionTooLarge);
+        }
         let signed: SignedTransaction =
             postcard::from_bytes(raw).map_err(|e| AppError::Encoding(e.to_string()))?;
         signed
@@ -133,6 +193,9 @@ impl DeterministicApplication {
         for raw in candidates {
             if selected.len() >= MAX_PROPOSAL_TRANSACTIONS {
                 break;
+            }
+            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+                continue;
             }
             let Some(next) = used.checked_add(raw.len()) else {
                 break;
@@ -165,6 +228,9 @@ impl DeterministicApplication {
         let mut used = 0usize;
         let mut working = self.state.clone();
         for raw in transactions {
+            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+                return false;
+            }
             let Some(next) = used.checked_add(raw.len()) else {
                 return false;
             };
@@ -214,6 +280,13 @@ impl DeterministicApplication {
                 return Err(AppError::ProposalTooLarge);
             }
             used = next;
+            if raw.len() > MAX_SIGNED_TRANSACTION_BYTES {
+                results.push(TxExecutionResult {
+                    code: 1,
+                    log: "transaction too large".into(),
+                });
+                continue;
+            }
             let result = match postcard::from_bytes::<SignedTransaction>(raw) {
                 Err(_) => TxExecutionResult {
                     code: 1,
@@ -262,6 +335,7 @@ impl DeterministicApplication {
             height,
             genesis_state: self.genesis_state.clone(),
             state: state.clone(),
+            state_root: state.state_root(),
         };
         let payload =
             postcard::to_allocvec(&snapshot).map_err(|e| AppError::Encoding(e.to_string()))?;
@@ -273,13 +347,11 @@ impl DeterministicApplication {
                 fs::create_dir_all(parent).map_err(|e| AppError::Io(e.to_string()))?;
             }
         }
-        let temp = self.path.with_extension("app-tmp");
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temp)
-            .map_err(|e| AppError::Io(e.to_string()))?;
+        let temp_id = STATE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp = self
+            .path
+            .with_extension(format!("app-tmp-{}-{temp_id}", std::process::id()));
+        let mut file: File = open_private_state_file(&temp)?;
         file.write_all(MAGIC)
             .and_then(|_| file.write_all(&payload))
             .and_then(|_| file.sync_all())
@@ -352,6 +424,33 @@ mod tests {
     }
 
     #[test]
+    fn application_rejects_empty_or_oversized_genesis_chain_ids() {
+        let path = path();
+        let mut empty = LedgerState::new("");
+        assert_eq!(
+            DeterministicApplication::open(&path, empty.clone()).err(),
+            Some(AppError::InvalidChainId)
+        );
+        empty.chain_id = "x".repeat(MAX_APPLICATION_CHAIN_ID_BYTES + 1);
+        assert_eq!(
+            DeterministicApplication::open(&path, empty).err(),
+            Some(AppError::InvalidChainId)
+        );
+        assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persisted_application_snapshot_is_private() {
+        let path = path();
+        let (genesis, _, _) = setup();
+        let _app = DeterministicApplication::open(&path, genesis).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
     fn staged_finalize_does_not_publish_until_commit_and_survives_restart() {
         let path = path();
         let (genesis, _, raw) = setup();
@@ -362,9 +461,14 @@ mod tests {
         assert_eq!(app.state().state_root(), genesis.state_root());
         assert_eq!(app.commit().unwrap(), root);
         assert_eq!(app.height(), 1);
-        let reopened = DeterministicApplication::open(&path, genesis).unwrap();
+        let reopened =
+            DeterministicApplication::open_verified(&path, genesis.clone(), 1, root).unwrap();
         assert_eq!(reopened.height(), 1);
         assert_eq!(reopened.app_hash(), root);
+        assert!(matches!(
+            DeterministicApplication::open_verified(&path, genesis, 0, root),
+            Err(AppError::CommitmentMismatch)
+        ));
         let _ = fs::remove_file(path);
     }
 
@@ -379,6 +483,25 @@ mod tests {
         assert_eq!(selected, vec![raw.clone()]);
         assert!(app.process_proposal(&selected, 1_000_000));
         assert!(!app.process_proposal(&[vec![0, 1, 2]], 1_000_000));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn oversized_transaction_is_rejected_before_decoding() {
+        let path = path();
+        let (genesis, _, _) = setup();
+        let app = DeterministicApplication::open(&path, genesis.clone()).unwrap();
+        let oversized = vec![0u8; MAX_SIGNED_TRANSACTION_BYTES + 1];
+        assert_eq!(app.check_tx(&oversized), Err(AppError::TransactionTooLarge));
+        assert!(app
+            .prepare_proposal(std::slice::from_ref(&oversized), usize::MAX)
+            .unwrap()
+            .is_empty());
+        assert!(!app.process_proposal(std::slice::from_ref(&oversized), usize::MAX));
+        let mut app = app;
+        let (_, results) = app.finalize_block(1, &[oversized], usize::MAX).unwrap();
+        assert_eq!(results[0].code, 1);
+        assert_eq!(results[0].log, "transaction too large");
         let _ = fs::remove_file(path);
     }
 

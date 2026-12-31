@@ -7,14 +7,16 @@
 
 use std::{
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use crate::{BlockError, CertifiedBlock, Chain, LedgerState, ValidatorSet};
 
 const MAGIC: &[u8; 9] = b"FLYSTORE3";
 const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
+static STORE_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct PersistedSnapshot {
@@ -32,6 +34,8 @@ pub enum StorageError {
     Encoding(String),
     GenesisMismatch,
     InvalidBlock(BlockError),
+    UnsafePath,
+    PersistenceUncertain,
 }
 
 impl From<std::io::Error> for StorageError {
@@ -42,9 +46,15 @@ impl From<std::io::Error> for StorageError {
 
 pub struct PersistentChain {
     path: PathBuf,
+    // Keep an exclusive OS-level lock for the lifetime of this store. This
+    // prevents two node processes from independently mutating one snapshot.
+    _lock_file: File,
     genesis_state: LedgerState,
     chain: Chain,
     certified_blocks: Vec<CertifiedBlock>,
+    // A directory-sync failure after rename leaves durability uncertain.
+    // Refuse subsequent appends until the store is reopened and reconciled.
+    poisoned: bool,
 }
 
 impl PersistentChain {
@@ -55,23 +65,101 @@ impl PersistentChain {
         validators: &ValidatorSet,
     ) -> Result<Self, StorageError> {
         let path = path.as_ref().to_path_buf();
-        if !path.exists() {
-            let chain = Chain::from_genesis_state(genesis_state.clone());
-            let store = Self {
-                path,
-                genesis_state,
-                chain,
-                certified_blocks: Vec::new(),
-            };
-            store.persist(&store.certified_blocks)?;
-            return Ok(store);
+        let lock_path = path.with_extension("flychain.lock");
+        if let Some(parent) = lock_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
         }
 
-        let metadata = fs::metadata(&path)?;
+        let mut lock_options = OpenOptions::new();
+        lock_options.create(true).read(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            lock_options
+                .mode(0o600)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        }
+        let lock_file = lock_options.open(&lock_path).map_err(|error| {
+            #[cfg(unix)]
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                return StorageError::UnsafePath;
+            }
+            StorageError::Io(error)
+        })?;
+        if !lock_file.metadata()?.is_file() {
+            return Err(StorageError::UnsafePath);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            lock_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        fs2::FileExt::try_lock_exclusive(&lock_file).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::WouldBlock {
+                std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "chain store is already open by another process",
+                )
+            } else {
+                error
+            }
+        })?;
+
+        let mut snapshot_options = OpenOptions::new();
+        snapshot_options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            snapshot_options.custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK);
+        }
+        let snapshot_file = match snapshot_options.open(&path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let chain = Chain::from_genesis_state(genesis_state.clone());
+                let mut store = Self {
+                    path,
+                    _lock_file: lock_file,
+                    genesis_state,
+                    chain,
+                    certified_blocks: Vec::new(),
+                    poisoned: false,
+                };
+                let empty = store.certified_blocks.clone();
+                store.persist(&empty)?;
+                return Ok(store);
+            }
+            Err(error) => {
+                #[cfg(unix)]
+                if error.raw_os_error() == Some(libc::ELOOP) {
+                    return Err(StorageError::UnsafePath);
+                }
+                return Err(StorageError::Io(error));
+            }
+        };
+
+        // Inspect and read the same opened descriptor to avoid path-based
+        // metadata/read races and reject non-regular files without blocking.
+        let metadata = snapshot_file.metadata()?;
+        if !metadata.is_file() {
+            return Err(StorageError::UnsafePath);
+        }
         if metadata.len() > MAX_STORE_BYTES {
             return Err(StorageError::StoreTooLarge);
         }
-        let bytes = fs::read(&path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            snapshot_file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        }
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        snapshot_file
+            .take(MAX_STORE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_STORE_BYTES {
+            return Err(StorageError::StoreTooLarge);
+        }
         if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
             return Err(StorageError::InvalidMagic);
         }
@@ -95,9 +183,11 @@ impl PersistentChain {
 
         Ok(Self {
             path,
+            _lock_file: lock_file,
             genesis_state,
             chain,
             certified_blocks: snapshot.certified_blocks,
+            poisoned: false,
         })
     }
 
@@ -113,6 +203,24 @@ impl PersistentChain {
         self.chain.tip_hash()
     }
 
+    /// Returns a bounded-by-store snapshot of certified blocks in chain order.
+    /// Callers must still verify certificates before trusting or applying them.
+    pub fn certified_blocks_from(&self, from_height: u64, limit: usize) -> Vec<CertifiedBlock> {
+        if limit == 0 || from_height == 0 {
+            return Vec::new();
+        }
+        let start = match usize::try_from(from_height - 1) {
+            Ok(index) => index,
+            Err(_) => return Vec::new(),
+        };
+        self.certified_blocks
+            .iter()
+            .skip(start)
+            .take(limit.min(crate::p2p::MAX_BLOCKS_PER_RESPONSE))
+            .cloned()
+            .collect()
+    }
+
     /// Applies a certified block to a clone, writes and syncs the new snapshot,
     /// then publishes it in memory. Failed validation or disk writes leave the
     /// currently visible in-memory chain unchanged.
@@ -121,6 +229,9 @@ impl PersistentChain {
         certified: CertifiedBlock,
         validators: &ValidatorSet,
     ) -> Result<crate::BlockHash, StorageError> {
+        if self.poisoned {
+            return Err(StorageError::PersistenceUncertain);
+        }
         let mut next_chain = self.chain.clone();
         let hash = next_chain
             .append_certified_block(certified.clone(), validators)
@@ -143,6 +254,9 @@ impl PersistentChain {
         certified: Vec<CertifiedBlock>,
         validators: &ValidatorSet,
     ) -> Result<Vec<crate::BlockHash>, StorageError> {
+        if self.poisoned {
+            return Err(StorageError::PersistenceUncertain);
+        }
         if certified.is_empty() {
             return Ok(Vec::new());
         }
@@ -165,7 +279,7 @@ impl PersistentChain {
         Ok(hashes)
     }
 
-    fn persist(&self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
+    fn persist(&mut self, certified_blocks: &[CertifiedBlock]) -> Result<(), StorageError> {
         let snapshot = PersistedSnapshot {
             format_version: 3,
             genesis_state: self.genesis_state.clone(),
@@ -184,27 +298,51 @@ impl PersistentChain {
             }
         }
 
-        let temp_path = self.path.with_extension("flytmp");
-        let mut file: File = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(&temp_path)?;
-        file.write_all(MAGIC)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
+        let temp_id = STORE_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let temp_path = self
+            .path
+            .with_extension(format!("flytmp-{}-{temp_id}", std::process::id()));
+        let mut options = OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file: File = options.open(&temp_path)?;
+        let write_result = file
+            .write_all(MAGIC)
+            .and_then(|_| file.write_all(&payload))
+            .and_then(|_| file.sync_all());
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temp_path);
+            return Err(StorageError::Io(error));
+        }
+        drop(file);
+
         if let Err(error) = fs::rename(&temp_path, &self.path) {
             let _ = fs::remove_file(&temp_path);
             return Err(StorageError::Io(error));
         }
 
-        if let Some(parent) = self.path.parent() {
-            if !parent.as_os_str().is_empty() {
-                if let Ok(directory) = File::open(parent) {
-                    let _ = directory.sync_all();
-                }
-            }
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        #[cfg(unix)]
+        if File::open(parent)
+            .and_then(|directory| directory.sync_all())
+            .is_err()
+        {
+            // Rename may already have committed. Refuse further writes until
+            // the operator reopens and reconciles the durable snapshot.
+            self.poisoned = true;
+            return Err(StorageError::PersistenceUncertain);
         }
+        #[cfg(not(unix))]
+        let _ = parent;
+
         Ok(())
     }
 }
@@ -219,8 +357,8 @@ mod tests {
     };
 
     use crate::{
-        address_from_public_key, auth::signing_bytes, AccountState, Block, SignedBlock,
-        SignedTransaction, Transaction, ValidatorSet,
+        address_from_public_key, auth::signing_bytes, AccountState, SignedBlock, SignedTransaction,
+        Transaction, ValidatorSet,
     };
 
     fn temp_path(label: &str) -> PathBuf {
@@ -296,6 +434,114 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_rejects_symlink_lock_path() {
+        use std::os::unix::fs::symlink;
+
+        let path = temp_path("symlink-lock");
+        let lock_path = path.with_extension("flychain.lock");
+        let target = temp_path("lock-target");
+        fs::write(&target, b"do-not-touch").unwrap();
+        symlink(&target, &lock_path).unwrap();
+        let (genesis, _, validators, _) = setup();
+
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &validators),
+            Err(StorageError::UnsafePath)
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"do-not-touch");
+
+        let _ = fs::remove_file(lock_path);
+        let _ = fs::remove_file(target);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_rejects_symlink_snapshot_path() {
+        use std::os::unix::fs::symlink;
+
+        let path = temp_path("symlink-snapshot");
+        let target = temp_path("snapshot-target");
+        fs::write(&target, b"do-not-touch").unwrap();
+        symlink(&target, &path).unwrap();
+        let (genesis, _, validators, _) = setup();
+
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &validators),
+            Err(StorageError::UnsafePath)
+        ));
+        assert_eq!(fs::read(&target).unwrap(), b"do-not-touch");
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+        let _ = fs::remove_file(target);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_rejects_fifo_snapshot_without_blocking() {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt};
+
+        let path = temp_path("fifo-snapshot");
+        let c_path = CString::new(path.as_os_str().as_bytes()).unwrap();
+        let result = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(
+            result,
+            0,
+            "mkfifo failed: {}",
+            std::io::Error::last_os_error()
+        );
+        let (genesis, _, validators, _) = setup();
+
+        assert!(matches!(
+            PersistentChain::open(&path, genesis, &validators),
+            Err(StorageError::UnsafePath)
+        ));
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_chain_files_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = temp_path("private-mode");
+        let (genesis, _, validators, _) = setup();
+        let _store = PersistentChain::open(&path, genesis, &validators).unwrap();
+        let snapshot_mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let lock_mode = fs::metadata(path.with_extension("flychain.lock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(snapshot_mode, 0o600);
+        assert_eq!(lock_mode, 0o600);
+
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+    }
+
+    #[test]
+    fn poisoned_store_refuses_follow_up_appends() {
+        let path = temp_path("poisoned");
+        let (genesis, keys, validators, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis, &validators).unwrap();
+        store.poisoned = true;
+        let block = certified(store.chain(), &keys, &sender_key, 0);
+
+        assert!(matches!(
+            store.append_certified_block(block, &validators),
+            Err(StorageError::PersistenceUncertain)
+        ));
+
+        drop(store);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+    }
+
     #[test]
     fn certified_blocks_survive_restart_and_replay() {
         let path = temp_path("restart");
@@ -314,6 +560,59 @@ mod tests {
             reopened.chain().state().accounts["fly1recipient"].balance,
             10
         );
+        let _ = fs::remove_file(path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_second_writer_for_same_store_path() {
+        let path = match std::env::var_os("FLY_CHAIN_LOCK_PROBE_PATH") {
+            Some(path) => {
+                let (genesis, _, set, _) = setup();
+                let result = PersistentChain::open(path, genesis, &set);
+                assert!(
+                    matches!(
+                        result,
+                        Err(StorageError::Io(ref error))
+                            if error.kind() == std::io::ErrorKind::WouldBlock
+                    ),
+                    "a separate process must not acquire an already-held store lock"
+                );
+                return;
+            }
+            None => temp_path("exclusive-lock-process"),
+        };
+
+        let (genesis, _, set, _) = setup();
+        let first = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("storage::tests::refuses_second_writer_for_same_store_path")
+            .arg("--nocapture")
+            .env("FLY_CHAIN_LOCK_PROBE_PATH", &path)
+            .status()
+            .expect("spawn independent lock probe process");
+        assert!(
+            child.success(),
+            "second process must be denied the store lock"
+        );
+
+        drop(first);
+        let reopened = PersistentChain::open(&path, genesis, &set);
+        assert!(reopened.is_ok(), "lock should be released when store drops");
+        drop(reopened);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn persisted_chain_snapshot_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = temp_path("private-mode");
+        let (genesis, _, set, _) = setup();
+        let _store = PersistentChain::open(&path, genesis, &set).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
         let _ = fs::remove_file(path);
     }
 
@@ -378,7 +677,8 @@ mod tests {
     fn corrupted_store_header_is_rejected() {
         let path = temp_path("corrupt");
         let (genesis, _, set, _) = setup();
-        let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        drop(store);
         fs::write(&path, b"not a FLY store").unwrap();
         assert!(matches!(
             PersistentChain::open(&path, genesis, &set),
@@ -416,16 +716,54 @@ mod tests {
             Err(StorageError::Io(_))
         ));
         assert_eq!(store.height(), 0);
-        assert!(!path.with_extension("flytmp").exists());
+        let prefix = format!("{}.flytmp-", path.file_stem().unwrap().to_string_lossy());
+        let leftovers = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix));
+        assert!(!leftovers);
 
         let _ = fs::remove_dir(&path);
+    }
+
+    #[test]
+    fn invalid_later_block_rejects_entire_batch_without_changing_memory_or_disk() {
+        let path = temp_path("atomic-batch");
+        let (genesis, keys, set, sender_key) = setup();
+        let mut store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let first = certified(store.chain(), &keys, &sender_key, 0);
+        let mut next_chain = store.chain().clone();
+        next_chain
+            .append_certified_block(first.clone(), &set)
+            .unwrap();
+        let mut second = certified(&next_chain, &keys, &sender_key, 1);
+        second.certificates.truncate(2);
+
+        assert!(matches!(
+            store.append_certified_blocks(vec![first, second], &set),
+            Err(StorageError::InvalidBlock(BlockError::InvalidConsensus(
+                crate::ConsensusError::InsufficientQuorum
+            )))
+        ));
+        assert_eq!(store.height(), 0);
+        assert_eq!(fs::read(&path).unwrap(), before);
+
+        drop(store);
+        let reopened = PersistentChain::open(&path, genesis, &set).unwrap();
+        assert_eq!(reopened.height(), 0);
+        drop(reopened);
+        let _ = fs::remove_file(path.with_extension("flychain.lock"));
+        let _ = fs::remove_file(path);
     }
 
     #[test]
     fn a_different_genesis_is_rejected() {
         let path = temp_path("genesis");
         let (genesis, _, set, _) = setup();
-        let _store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        let store = PersistentChain::open(&path, genesis.clone(), &set).unwrap();
+        drop(store);
         let wrong = LedgerState::new("another-chain");
         assert!(matches!(
             PersistentChain::open(&path, wrong, &set),

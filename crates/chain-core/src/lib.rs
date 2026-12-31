@@ -1,14 +1,17 @@
-//! Deterministic state-transition prototype for FLY CHAIN.
+//! FLY CHAIN research prototype: deterministic ledger, signed transactions,
+//! certified-block verification, persistent replay, and authenticated TLS P2P.
 //!
-//! The prototype has an Ed25519 transaction-authentication path and hash-linked
-//! block execution, but no wallet key management, peer networking, consensus,
-//! persistent storage, or privacy proofs. Never use for real assets.
+//! The node runtime currently supports serving and syncing certified blocks
+//! between configured peers. It does not implement live BFT block production,
+//! transaction submission over P2P, production key custody, privacy proofs, or
+//! rollback-resistant storage. Do not use this prototype for real assets.
 
 pub mod application;
 pub mod auth;
 pub mod block;
 pub mod consensus;
 pub mod mempool;
+pub mod node_runtime;
 pub mod p2p;
 pub mod peer_manager;
 pub mod recovery;
@@ -27,6 +30,11 @@ pub use auth::{address_from_public_key, AuthenticationError, SignedBlock, Signed
 pub use block::{Block, BlockError, BlockHash, BlockHeader, Chain};
 pub use consensus::{CertifiedBlock, ConsensusError, ValidatorSet, ValidatorSignature};
 pub use mempool::{Mempool, MempoolError};
+pub use node_runtime::{
+    open_shared_store, run_tls_p2p_listener, run_tls_p2p_listener_until, spawn_background_sync,
+    sync_once_from_tls_peer, BackgroundSyncConfig, BackgroundSyncHandle, NodeRuntimeError,
+    SharedStore,
+};
 pub use p2p::{P2pError, PeerMessage};
 pub use peer_manager::{PeerManager, PeerManagerError, PeerRecord, DEFAULT_MAX_PEERS};
 pub use recovery::{
@@ -41,7 +49,8 @@ pub use tcp_transport::{
     write_message as write_tcp_message, TcpTransportError,
 };
 pub use tls_transport::{
-    accept_tls, connect_tls, mutual_tls_client_config, mutual_tls_server_config, server_name,
+    accept_tls, accept_tls_for_validator, connect_tls, connect_tls_for_validator,
+    exchange_tls_hello, mutual_tls_client_config, mutual_tls_server_config, server_name,
 };
 pub use validator_safety::{
     vote_signing_bytes, PersistedVote, ValidatorSafetyError, ValidatorSafetyStore, VoteStep,
@@ -113,10 +122,15 @@ impl LedgerState {
         if sender.nonce != tx.nonce {
             return Err(TransactionError::IncorrectNonce);
         }
-        let total_cost = tx
-            .amount
-            .checked_add(tx.fee)
-            .ok_or(TransactionError::ArithmeticOverflow)?;
+        // A self-transfer does not credit another account or consume the
+        // transfer amount; only its fee reduces the sender's balance.
+        let total_cost = if tx.from == tx.to {
+            tx.fee
+        } else {
+            tx.amount
+                .checked_add(tx.fee)
+                .ok_or(TransactionError::ArithmeticOverflow)?
+        };
         if sender.balance < total_cost {
             return Err(TransactionError::InsufficientFunds);
         }
@@ -338,6 +352,23 @@ mod tests {
         assert_eq!(s.accounts["alice"].balance, 97);
         assert_eq!(s.accounts["alice"].nonce, 1);
     }
+    #[test]
+    fn self_transfer_only_requires_fee_balance() {
+        let mut s = LedgerState::new("fly-test-1");
+        s.accounts.insert(
+            "alice".into(),
+            AccountState {
+                balance: 3,
+                nonce: 0,
+            },
+        );
+        s.apply_transaction(&tx("alice", "alice", 100, 3, 0))
+            .unwrap();
+        assert_eq!(s.accounts["alice"].balance, 0);
+        assert_eq!(s.accounts["alice"].nonce, 1);
+        assert_eq!(s.fee_pool, 3);
+    }
+
     #[test]
     fn zero_amount_rejected() {
         let mut s = funded();

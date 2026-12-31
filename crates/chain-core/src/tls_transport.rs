@@ -5,7 +5,12 @@
 //! CA certificates securely. This module does not generate certificates or
 //! provide a certificate-authority service.
 
-use std::sync::Arc;
+use std::{net::TcpStream, sync::Arc, time::Duration};
+
+/// Maximum time allowed for a TLS handshake before the connection is failed closed.
+pub const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+use sha2::{Digest, Sha256};
 
 use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, ServerName},
@@ -28,7 +33,9 @@ pub fn mutual_tls_client_config(
             .add(cert)
             .map_err(|error| format!("invalid trust anchor: {error}"))?;
     }
-    ClientConfig::builder()
+    ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| format!("invalid TLS protocol configuration: {error}"))?
         .with_root_certificates(roots)
         .with_client_auth_cert(client_chain, client_key)
         .map_err(|error| format!("invalid client identity: {error}"))
@@ -50,10 +57,15 @@ pub fn mutual_tls_server_config(
             .add(cert)
             .map_err(|error| format!("invalid client trust anchor: {error}"))?;
     }
-    let verifier = rustls::server::WebPkiClientVerifier::builder(Arc::new(roots))
-        .build()
-        .map_err(|error| format!("invalid client verifier: {error}"))?;
-    ServerConfig::builder()
+    let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+    )
+    .build()
+    .map_err(|error| format!("invalid client verifier: {error}"))?;
+    ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|error| format!("invalid TLS protocol configuration: {error}"))?
         .with_client_cert_verifier(verifier)
         .with_single_cert(server_chain, server_key)
         .map_err(|error| format!("invalid server identity: {error}"))
@@ -66,6 +78,12 @@ pub fn connect_tls(
     config: Arc<ClientConfig>,
     name: ServerName<'static>,
 ) -> Result<rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>, String> {
+    socket
+        .set_read_timeout(Some(TLS_HANDSHAKE_TIMEOUT))
+        .map_err(|error| format!("TLS read timeout setup failed: {error}"))?;
+    socket
+        .set_write_timeout(Some(TLS_HANDSHAKE_TIMEOUT))
+        .map_err(|error| format!("TLS write timeout setup failed: {error}"))?;
     let mut connection = rustls::ClientConnection::new(config, name)
         .map_err(|error| format!("TLS client setup failed: {error}"))?;
     while connection.is_handshaking() {
@@ -82,6 +100,12 @@ pub fn accept_tls(
     mut socket: std::net::TcpStream,
     config: Arc<ServerConfig>,
 ) -> Result<rustls::StreamOwned<rustls::ServerConnection, std::net::TcpStream>, String> {
+    socket
+        .set_read_timeout(Some(TLS_HANDSHAKE_TIMEOUT))
+        .map_err(|error| format!("TLS read timeout setup failed: {error}"))?;
+    socket
+        .set_write_timeout(Some(TLS_HANDSHAKE_TIMEOUT))
+        .map_err(|error| format!("TLS write timeout setup failed: {error}"))?;
     let mut connection = rustls::ServerConnection::new(config)
         .map_err(|error| format!("TLS server setup failed: {error}"))?;
     while connection.is_handshaking() {
@@ -90,6 +114,91 @@ pub fn accept_tls(
             .map_err(|error| format!("TLS server handshake failed: {error}"))?;
     }
     Ok(rustls::StreamOwned::new(connection, socket))
+}
+
+/// Accept a mutual-TLS peer only when its leaf certificate fingerprint is
+/// explicitly bound to the expected validator identity by trusted configuration.
+/// The expected fingerprint must come from the authenticated validator registry,
+/// not from the connecting peer or an unauthenticated network message.
+pub fn accept_tls_for_validator(
+    socket: TcpStream,
+    config: Arc<ServerConfig>,
+    expected_leaf_sha256: [u8; 32],
+) -> Result<rustls::StreamOwned<rustls::ServerConnection, TcpStream>, String> {
+    let stream = accept_tls(socket, config)?;
+    let certificates = stream
+        .conn
+        .peer_certificates()
+        .ok_or_else(|| "TLS peer did not present a client certificate".to_string())?;
+    let leaf = certificates
+        .first()
+        .ok_or_else(|| "TLS peer certificate chain is empty".to_string())?;
+    let actual: [u8; 32] = Sha256::digest(leaf.as_ref()).into();
+    if actual != expected_leaf_sha256 {
+        return Err("TLS certificate is not bound to the expected validator".into());
+    }
+    Ok(stream)
+}
+
+/// Establish a TLS client session and pin the server leaf certificate to a
+/// validator identity from trusted local configuration.
+pub fn connect_tls_for_validator(
+    socket: TcpStream,
+    config: Arc<ClientConfig>,
+    name: ServerName<'static>,
+    expected_leaf_sha256: [u8; 32],
+) -> Result<rustls::StreamOwned<rustls::ClientConnection, TcpStream>, String> {
+    let stream = connect_tls(socket, config, name)?;
+    let certificates = stream
+        .conn
+        .peer_certificates()
+        .ok_or_else(|| "TLS server did not present a certificate".to_string())?;
+    let leaf = certificates
+        .first()
+        .ok_or_else(|| "TLS server certificate chain is empty".to_string())?;
+    let actual: [u8; 32] = Sha256::digest(leaf.as_ref()).into();
+    if actual != expected_leaf_sha256 {
+        return Err("TLS server certificate is not bound to the expected validator".into());
+    }
+    Ok(stream)
+}
+
+/// Exchange the bounded P2P Hello message only after a TLS handshake has
+/// authenticated the transport certificate. Both sides must use the same chain.
+pub fn exchange_tls_hello<S: std::io::Read + std::io::Write>(
+    stream: &mut S,
+    local_hello: &crate::PeerMessage,
+    expected_chain_id: &str,
+) -> Result<crate::PeerMessage, String> {
+    use crate::p2p::{MAX_CHAIN_ID_BYTES, P2P_PROTOCOL_VERSION};
+    use crate::PeerMessage;
+
+    if expected_chain_id.is_empty() || expected_chain_id.len() > MAX_CHAIN_ID_BYTES {
+        return Err("invalid expected chain ID".into());
+    }
+    match local_hello {
+        PeerMessage::Hello {
+            protocol_version,
+            chain_id,
+            ..
+        } if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => {}
+        _ => return Err("local TLS P2P Hello is invalid".into()),
+    }
+
+    crate::tcp_transport::write_message_io(stream, local_hello)
+        .map_err(|error| format!("TLS P2P Hello write failed: {error:?}"))?;
+    let remote = crate::tcp_transport::read_message_io(stream)
+        .map_err(|error| format!("TLS P2P Hello read failed: {error:?}"))?;
+    match &remote {
+        PeerMessage::Hello {
+            protocol_version,
+            chain_id,
+            ..
+        } if *protocol_version == P2P_PROTOCOL_VERSION && chain_id == expected_chain_id => {
+            Ok(remote)
+        }
+        _ => Err("TLS peer Hello has an invalid protocol version or chain ID".into()),
+    }
 }
 
 /// Parse a DNS server name for use with rustls client connections.
@@ -111,6 +220,27 @@ mod tests {
     fn rejects_empty_server_trust_configuration() {
         let key = PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(vec![1, 2, 3]));
         assert!(mutual_tls_server_config(Vec::new(), Vec::new(), key).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_local_tls_hello_before_io() {
+        let mut stream = std::io::Cursor::new(Vec::<u8>::new());
+        let invalid = crate::PeerMessage::Ping { nonce: 1 };
+        assert!(exchange_tls_hello(&mut stream, &invalid, "fly-test").is_err());
+        assert!(stream.get_ref().is_empty());
+    }
+
+    #[test]
+    fn rejects_invalid_expected_chain_id_before_io() {
+        let mut stream = std::io::Cursor::new(Vec::<u8>::new());
+        let hello = crate::PeerMessage::Hello {
+            protocol_version: crate::p2p::P2P_PROTOCOL_VERSION,
+            chain_id: "fly-test".into(),
+            best_height: 0,
+            tip_hash: [0; 32],
+        };
+        assert!(exchange_tls_hello(&mut stream, &hello, "").is_err());
+        assert!(stream.get_ref().is_empty());
     }
 
     #[test]
