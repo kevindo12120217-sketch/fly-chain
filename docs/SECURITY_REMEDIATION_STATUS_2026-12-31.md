@@ -75,3 +75,18 @@ These are source-level tests only until the workflow reports a successful run ag
 ## Release boundary
 
 B1 can only be signed off for its explicitly scoped serving-node prototype after reproducible tests and operational checks pass. B1 sign-off must not be represented as mainnet readiness, a complete BFT network, production wallet security, or FLYUSD backing.
+
+
+## Exact-head CI verification update — 2026-12-31
+
+Latest PR #3 head tested: `95c9c19d2f30c6bf44fdf0c50fc48d5cacb512c9`.
+GitHub Actions workflow run: `52989937280`; job: `164069696820`.
+Result: **SUCCESS**.
+
+- `cargo fmt --all -- --check`: PASS.
+- `cargo test --workspace --all-targets`: PASS.
+- `cargo clippy --workspace --all-targets -- -D warnings`: PASS.
+- RustSec tool installation: PASS.
+- `cargo audit`: PASS (workflow step completed successfully; no audit finding caused failure).
+
+This exact-head run includes the bounded genesis-file input change at `98de9bbcfef675415196f416a98eee0c1aba4558`, so S-01A's listed automated Rust gates are now verified at this descendant commit. This is not an independent security audit. Fuzzing, adversarial TLS/P2P testing, authenticated snapshot/authorization review and external review remain outstanding. S-01 overall remains IN PROGRESS / NOT SIGNED OFF.
