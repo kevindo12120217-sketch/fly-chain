@@ -74,7 +74,6 @@ pub fn sync_once(
     Ok(count)
 }
 
-
 fn validate_limit(limit: u16) -> Result<(), SyncError> {
     if limit == 0 || limit > 128 {
         Err(SyncError::InvalidLimit)
