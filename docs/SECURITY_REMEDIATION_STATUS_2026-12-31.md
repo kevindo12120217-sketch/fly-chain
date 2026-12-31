@@ -207,3 +207,34 @@ Commit `06384cbf3d8a6c444cfe95ce44c79ad2b10177c3` adds an explicit `UnsafePath` 
 Manual review of the new lock-exclusion test found a correctness issue: the implementation used blocking `lock_exclusive()` while the test expected a second open to return an error immediately. A second opener could therefore block instead of satisfying the test. Commit `fed42ad89cee2c59d50e44a56114e3cfd90805f6` switches to `try_lock_exclusive()` so lock contention fails closed and promptly. Commit `0839639b970d324c6ae7bf9d8defced7f50481d3` adds a Unix regression test proving that a detected symlink store path is rejected as `UnsafePath`.
 
 The earlier workflow run `52994114474` was started against the pre-fix head `51467da07d39c6632ebdfadd7605dbd80a895ccb`; its test step was still in progress at last observation. It cannot verify these later commits. No exact-head workflow run has yet been returned for `0839639b970d324c6ae7bf9d8defced7f50481d3`. The lock change and new test are therefore NOT CI-VERIFIED. The prior run must be allowed to finish or time out, and a new run must test the latest PR head. FLY-003 remains OPEN / NOT SIGNED OFF.
+
+
+
+## Re-audit checkpoint — exact-head CI and remaining storage/supply-chain findings (2026-12-31)
+
+**Exact source head:** `6c60dd153458cdb41b5dab599fbc965893064be2`  
+**Workflow:** [GitHub Actions run 52999242766](https://github.com/kevindo12120217-sketch/fly-chain/actions/runs/52999242766)  
+**Result:** completed **SUCCESS** on the exact source head. The workflow steps all passed: Rustfmt, `cargo test --workspace --all-targets`, Clippy with warnings denied, RustSec tool installation, and `cargo audit --deny warnings`. This is CI evidence for this exact head only; it is not an independent security audit or proof of B1 completion.
+
+### Additional source review
+
+- Re-reviewed `recovery.rs`, `validator_safety.rs`, and `consensus.rs`, including snapshot validation, durable writes, journal signing checks, council certificate verification, and public/internal mutation boundaries.
+- Confirmed the recovery council implementation checks seven configured public keys and at least four distinct valid Ed25519 signatures, binds proposals to chain ID, expiry height, and expected policy version, and uses strict signature verification. This is cryptographic verification of a configured key set only; it does not establish that the seven keys are held by independent organizations or that policy provisioning/rotation is secure.
+- Confirmed the local validator journal still accepts restoration of an older valid snapshot; the regression test is an intentional reproduction of FLY-002, not a mitigation.
+- Confirmed Unix `O_NOFOLLOW` coverage protects final path components opened by the current helpers, but ancestor directory components are not securely traversed using anchored directory descriptors. Windows reparse-point-specific protection and CI coverage are absent. Do not claim complete cross-platform path hardening.
+- Recovery lifecycle opening/verification/terminal transitions still include crate-private paths without a complete authenticated evidence/authority integration. Public API restriction is only a partial boundary mitigation.
+
+### Supply-chain reproducibility finding
+
+The repository tree at this checkpoint contains no committed `Cargo.lock`. The passing CI run executes Cargo tests before `cargo audit`, so Cargo resolves dependencies in the CI workspace and the audit step passes for that run's resolved dependency graph. However, without a committed lockfile, future clean builds may resolve different compatible dependency versions. The current CI success therefore does **not** establish reproducible dependency resolution across builds.
+
+**Required follow-up:** generate and review a workspace `Cargo.lock`, commit it, change CI to use `--locked` for workspace build/test and dependency audit, then verify all checks again on the exact resulting commit. Do not hand-author or guess lockfile contents.
+
+### Disposition
+
+- FLY-002: **OPEN / production blocker** — independent monotonic witness is not implemented or integrated.
+- FLY-003: **OPEN / not signed off** — authenticated recovery authority and complete internal caller review remain outstanding.
+- Filesystem hardening: **PARTIAL** — Unix final-component protections only; ancestor traversal and Windows-specific controls remain.
+- Supply chain: **PARTIAL** — cargo-audit passed on the run's resolved graph; no committed lockfile/reproducible dependency graph.
+- B1: **NOT COMPLETE / NOT SIGNED OFF** — exact-head CI success does not replace multi-node adversarial acceptance evidence.
+- PR #3 remains Draft and unmerged. No mainnet, real-value custody, production validator signing, or FLYUSD mint/redeem is authorized.
